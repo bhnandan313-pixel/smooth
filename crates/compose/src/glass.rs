@@ -496,3 +496,7 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
 }
+/// Quick start, a touch past the mark, then back: the magnification blooming in.
+pub fn bloom(c: &Compositor) -> Result<CubicBezierEasingFunction> {
+    c.CreateCubicBezierEasingFunction(Vector2 { X: 0.34, Y: 1.56 }, Vector2 { X: 0.64, Y: 1.0 })
+}

@@ -192,6 +192,10 @@ impl Motion {
     pub fn popover(&self) -> Duration {
         self.time(140.0)
     }
+    /// The magnification blooming in: a little longer than a popover, so the overshoot reads.
+    pub fn magnify_in(&self) -> Duration {
+        self.popover().mul_f32(1.5)
+    }
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
     /// what is close swings the most, so the bar looks fullest where the pointer is.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
@@ -314,5 +318,13 @@ mod tests {
         assert_eq!(m.panel().unwrap().overshoot(), 0.0);
         assert_eq!(m.emerge(1.0).unwrap().overshoot(), 0.0);
         assert!(m.hop().is_zero());
+    }
+
+    #[test]
+    fn the_magnification_blooms_in_and_settles_out() {
+        let m = Motion::default();
+        assert!(m.magnify_in() > m.popover(), "the bloom needs room to be seen");
+        let r = Motion { reduced: true, ..Default::default() };
+        assert!(r.magnify_in().is_zero() && r.popover().is_zero());
     }
 }

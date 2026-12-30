@@ -1,9 +1,9 @@
 //! Small things that move on top of painted content. The compositor runs all of them; once
 //! started they cost the program nothing. Sizes are physical pixels.
 use crate::gfx::{Gfx, Layer};
-use crate::glass::{fade, go, put, span, ui_color};
+use crate::glass::{bloom, ease, fade, go, put, span, ui_color};
 use crate::painter::TextStyle;
-use smooth_motion::Spring;
+use smooth_motion::{Motion, Spring, Style};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
@@ -298,12 +298,23 @@ impl Lens {
     pub fn follow(&self, x: f32) -> Result<()> {
         self.props.InsertScalar(h!("x"), x)
     }
-    /// 1 while the pointer is over the bar, 0 otherwise.
-    pub fn strength(&self, k: f32, time: Duration) -> Result<()> {
+    /// 1 while the pointer is over the bar, 0 otherwise. The way in blooms a touch past its
+    /// mark and settles; the way out only settles. Calm never blooms past, and with effects
+    /// reduced there is nothing to watch.
+    pub fn strength(&self, on: bool, motion: Motion) -> Result<()> {
+        if motion.reduced {
+            return put(&self.props, h!("k"), f32::from(on));
+        }
         let c = self.props.Compositor()?;
+        let (time, e) = if on {
+            let e = if motion.style == Style::Springy { bloom(&c)? } else { ease(&c)? };
+            (motion.magnify_in(), e)
+        } else {
+            (motion.popover(), ease(&c)?)
+        };
         let a = c.CreateScalarKeyFrameAnimation()?;
-        a.InsertKeyFrame(1.0, k)?;
-        a.SetDuration(span(time.max(Duration::from_millis(1))))?;
+        a.InsertKeyFrameWithEasingFunction(1.0, f32::from(on), &e)?;
+        a.SetDuration(span(time))?;
         self.props.StartAnimation(h!("k"), &a)
     }
 }
