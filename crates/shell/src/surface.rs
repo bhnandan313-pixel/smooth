@@ -3,7 +3,8 @@
 use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
-use smooth_compose::glass::{fade, go, scale, zoom};
+use crate::views::home;
+use smooth_compose::glass::{fade, fall, go, put, scale, tip, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
@@ -241,6 +242,11 @@ pub struct Page {
     root: ContainerVisual,
     above: ContainerVisual,
     chrome: Layer,
+    /// The home calendar, on a layer of its own so it can tip like a page. Below the chrome,
+    /// which leaves its place transparent, and below every frame, which stays on top.
+    cal: Layer,
+    /// The month the cal layer last showed: ((year, month), whole month).
+    cal_tag: Option<((i32, u8), bool)>,
     size: Rect,
     body: Option<Body>,
     hover: Option<Frame>,
@@ -263,13 +269,18 @@ impl Page {
         let c = &cx.gfx.compositor;
         let (root, above) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let chrome = cx.gfx.layer()?;
+        let cal = cx.gfx.layer()?;
         root.Children()?.InsertAtTop(&chrome.visual)?;
+        // The calendar lies under the chrome, which paints everything but the calendar.
+        root.Children()?.InsertAtBottom(&cal.visual)?;
         glass.content.Children()?.InsertAtTop(&root)?;
         glass.above.Children()?.InsertAtTop(&above)?;
         Ok(Page {
             root,
             above,
             chrome,
+            cal,
+            cal_tag: None,
             size: Rect::default(),
             body: None,
             hover: None,
@@ -317,10 +328,19 @@ impl Page {
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.ctx);
+            ui.defer_cal = matches!(w, What::Home);
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
         self.out = out;
+        match self.out.cal {
+            Some(a) => self.paint_cal(cx, at, a, swap)?,
+            None => {
+                if self.cal_tag.take().is_some() {
+                    put(&self.cal.visual, h!("Opacity"), 0.0)?;
+                }
+            }
+        }
         self.parts(cx)?;
         self.sprites(cx)?;
         match self.out.body {
@@ -359,6 +379,47 @@ impl Page {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
             self.focus(cx, w, None)?;
+        }
+        Ok(())
+    }
+
+    /// The calendar on a layer of its own. When the month changes while the whole month shows,
+    /// the old layer tips back over the calendar's top seam as the new one unfolds on a spring;
+    /// when the view grows from a week to the whole month, the card wobbles on its hinge. The
+    /// week stays plain.
+    fn paint_cal(&mut self, cx: &Cx, at: Rect, a: Rect, swap: bool) -> Result<()> {
+        let (k, m) = (cx.scale, cx.motion);
+        let tag = ((cx.st.day.y, cx.st.day.m), cx.st.month);
+        let prev = self.cal_tag.replace(tag);
+        let flip = !swap && !m.reduced && tag.1 && matches!(&prev, Some(p) if p.0 != tag.0);
+        let wobble = !flip && !swap && !m.reduced && matches!(&prev, Some(p) if !p.1 && tag.1);
+        if flip {
+            // The old month keeps its pixels: the layer steps aside and tips away on the seam.
+            let old = std::mem::replace(&mut self.cal, cx.gfx.layer()?);
+            self.root.Children()?.InsertAtBottom(&self.cal.visual)?;
+            let seam = Vector3 { X: a.cx() * k, Y: a.y * k, Z: 0.0 };
+            old.visual.SetCenterPoint(seam)?;
+            let out = m.content_out();
+            tip(&old.visual, None, 0.06, out, &fall(&cx.gfx.compositor)?)?;
+            fade(&old.visual, None, 0.0, out, Duration::ZERO)?;
+            self.gone.push((self.root.clone(), old.visual.cast()?, Instant::now() + out));
+        }
+        let mut spots = vec![];
+        self.cal.paint(at.w, at.h, k, |p| {
+            let mut ui = Ui::new(p, cx.st, cx.ctx);
+            home::draw_cal(&mut ui, a);
+            spots.extend(ui.out.spots);
+        })?;
+        self.out.spots.extend(spots);
+        // The seam is the hinge: scaling about it leaves the card in place at rest.
+        self.cal.visual.SetCenterPoint(Vector3 { X: a.cx() * k, Y: a.y * k, Z: 0.0 })?;
+        if prev.is_none() {
+            put(&self.cal.visual, h!("Opacity"), 1.0)?;
+        }
+        if flip {
+            go(&self.cal.visual, h!("Scale.Y"), Some(0.06), 1.0, m.bounce(), Duration::ZERO)?;
+        } else if wobble {
+            go(&self.cal.visual, h!("Scale.Y"), Some(0.45), 1.0, m.bounce(), Duration::ZERO)?;
         }
         Ok(())
     }

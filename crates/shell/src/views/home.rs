@@ -124,8 +124,17 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if h.calendar {
-        calendar(ui, a);
+        if ui.defer_cal {
+            ui.out.cal = Some(a);
+        } else {
+            calendar(ui, a);
+        }
     }
+}
+
+/// The calendar on its own, for the layer the compositor tips like a page.
+pub fn draw_cal(ui: &mut Ui, a: Rect) {
+    calendar(ui, a);
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {

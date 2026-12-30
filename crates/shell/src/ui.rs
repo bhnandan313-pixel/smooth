@@ -170,6 +170,9 @@ pub struct Out {
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+    /// The home calendar's place, when the view asked for it to be drawn elsewhere: the
+    /// compositor gives it a layer of its own, so it can tip like a page of a desk calendar.
+    pub cal: Option<Rect>,
 }
 
 pub struct Ui<'a, 'p> {
@@ -178,6 +181,9 @@ pub struct Ui<'a, 'p> {
     pub c: Palette,
     pub out: Out,
     pub ctx: Ctx,
+    /// The calendar says where it is without drawing itself: the compositor paints it
+    /// into a layer of its own.
+    pub defer_cal: bool,
 }
 
 /// What depends on the screen the view is on.
@@ -199,7 +205,7 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, c: st.pal, out: Out::default(), ctx, defer_cal: false }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }

@@ -492,6 +492,18 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
     SIDES.iter().try_for_each(|n| go(v, n, from, to, on, after))
 }
 
+/// Scales one side alone, over time: a page tipping on its horizontal seam.
+pub fn tip(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, easing: &CubicBezierEasingFunction) -> Result<()> {
+    let v: Visual = v.cast()?;
+    let a = v.Compositor()?.CreateScalarKeyFrameAnimation()?;
+    if let Some(f) = from {
+        a.InsertKeyFrame(0.0, f)?;
+    }
+    a.InsertKeyFrameWithEasingFunction(1.0, to, easing)?;
+    a.SetDuration(span(time.max(Duration::from_millis(1))))?;
+    v.StartAnimation(h!("Scale.Y"), &a)
+}
+
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
@@ -499,4 +511,8 @@ pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
 /// Quick start, a touch past the mark, then back: the magnification blooming in.
 pub fn bloom(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.34, Y: 1.56 }, Vector2 { X: 0.64, Y: 1.0 })
+}
+/// Slow start, then away: the old month tipping back over its seam.
+pub fn fall(c: &Compositor) -> Result<CubicBezierEasingFunction> {
+    c.CreateCubicBezierEasingFunction(Vector2 { X: 0.5, Y: 0.0 }, Vector2 { X: 0.9, Y: 0.5 })
 }
