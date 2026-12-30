@@ -18,7 +18,11 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let bottom = st.cfg.bar.edge == Edge::Bottom;
+    // With the bar at the bottom the pill floats above it, at the top middle of the screen: it keeps
+    // its place in the order, but takes no part in the row.
+    let float = bottom;
+    let mut items: Vec<_> = order.iter().filter(|i| !(float && **i == Island::Pill)).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
@@ -61,7 +65,6 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
-    let bottom = st.cfg.bar.edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
@@ -73,7 +76,21 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
-    placed.into_iter().map(place).collect()
+    let mut out: Vec<(Island, Rect)> = placed.into_iter().map(place).collect();
+    if float {
+        // The pill: at the top middle of the screen, in the place it holds in the order. A panel grown
+        // from it takes exactly the size asked for, right where the pill was.
+        let (w, h, x) = match grown {
+            Some((Island::Pill, s)) => (s.0, s.1, ((ctx.w - s.0) / 2.0).round()),
+            _ => {
+                let w = bar::size(st, sh, *ctx, Island::Pill).0;
+                (w, bar::pill_height(st), ((ctx.w - w) / 2.0).round())
+            }
+        };
+        let at = out.iter().filter(|(i, _)| order.iter().position(|o| *o == *i).unwrap_or(usize::MAX) < mid).count();
+        out.insert(at, (Island::Pill, rect(x, MARGIN, w, h)));
+    }
+    out
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
@@ -81,7 +98,9 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
     let inset = MARGIN + bar::pill_height(st) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
-    let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
+    // With the bar at the bottom the pill floats above it: the popover fits between the two.
+    let room = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - (MARGIN + bar::pill_height(st) + 10.0) } else { ctx.h - inset - MARGIN };
+    let h = size.1.min(room.max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
     rect(x, y, w, h)
@@ -164,6 +183,37 @@ mod tests {
         }
     }
     #[test]
+    fn the_pill_floats_above_a_bar_at_the_bottom() {
+        let sh = shared();
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0)] {
+            let (mut ctx, mut st) = screen(w, h);
+            st.cfg.bar.edge = Edge::Bottom;
+            let v = islands(&st, &sh, &mut ctx, None);
+            // It keeps its place in the order; the rest of the row stays at the bottom.
+            assert_eq!(v.iter().map(|(i, _)| *i).collect::<Vec<_>>(), st.cfg.bar.order);
+            for (i, r) in &v {
+                match i {
+                    Island::Pill => {
+                        assert!((r.cx() - w / 2.0).abs() <= 1.0 && (r.y - MARGIN).abs() < 0.5 && r.bottom() < h / 2.0, "{r:?} on {w}x{h}");
+                    }
+                    _ => assert!(r.y > h / 2.0, "{i:?} {r:?} on {w}x{h}"),
+                }
+            }
+            // A panel grown from it takes exactly the size asked for, right where the pill was.
+            let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 500.0))));
+            let r = v.iter().find(|(i, _)| *i == Island::Pill).unwrap().1;
+            assert_eq!((r.w, r.h), (456.0, 500.0));
+            assert!((r.cx() - w / 2.0).abs() <= 1.0 && r.y >= MARGIN && r.bottom() <= h);
+        }
+        // At the top edge the pill is one of the row, as it always was.
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.edge = Edge::Top;
+        let v = islands(&st, &sh, &mut ctx, None);
+        for (i, r) in &v {
+            assert!(r.y < ctx.h / 2.0, "{i:?} {r:?}");
+        }
+    }
+    #[test]
     fn popovers_clear_the_bar_on_both_edges() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0), (540.0, 960.0)] {
@@ -175,10 +225,12 @@ mod tests {
                     for size in [(640.0, 740.0), (800.0, 478.0), (384.0, 500.0)] {
                         let r = popover(&st, ctx, *from, size);
                         assert!(r.x >= MARGIN && r.right() <= w - MARGIN && r.y >= MARGIN && r.bottom() <= h - MARGIN, "{r:?} on {w}x{h}");
-                        for (_, island) in &row {
-                            match edge {
-                                Edge::Bottom => assert!(r.bottom() + 10.0 <= island.y),
-                                Edge::Top => assert!(r.y >= island.bottom() + 10.0),
+                        for (i, at) in &row {
+                            // The floating pill waits above the popover; the rest of the row below it.
+                            match (edge, *i) {
+                                (Edge::Bottom, Island::Pill) => assert!(r.y >= at.bottom() + 10.0, "{r:?} over the pill on {w}x{h}"),
+                                (Edge::Bottom, _) => assert!(r.bottom() + 10.0 <= at.y),
+                                (Edge::Top, _) => assert!(r.y >= at.bottom() + 10.0),
                             }
                         }
                     }
@@ -209,11 +261,13 @@ mod tests {
         assert_eq!((i, r.w, r.h), (Island::ShowDesktop, bar::H, bar::H));
         assert!((ctx.w - MARGIN - 1.0..=ctx.w - MARGIN).contains(&r.right()));
         assert_eq!(after, before, "the others do not make room for it");
-        // It gives way to a panel that needs its place.
+        // A panel that grows in the row gives the corner its place; the floating one does not.
         for (w, stays) in [(300.0, true), (1500.0, false)] {
-            let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (w, 500.0))));
+            let v = islands(&st, &sh, &mut ctx, Some((Island::Status, (w, 500.0))));
             assert_eq!(v.iter().any(|(i, _)| *i == Island::ShowDesktop), stays);
         }
+        let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (1500.0, 500.0))));
+        assert!(v.iter().any(|(i, _)| *i == Island::ShowDesktop), "the floating panel leaves the corner alone");
         // Anywhere else, and without room to stand apart, it is one of the row.
         st.cfg.bar.order.rotate_right(1);
         let v = islands(&st, &sh, &mut ctx, None);
