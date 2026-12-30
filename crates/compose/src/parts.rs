@@ -3,7 +3,7 @@
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{bloom, ease, fade, go, put, span, ui_color};
 use crate::painter::TextStyle;
-use smooth_motion::{Motion, Spring, Style};
+use smooth_motion::{Motion, Spring};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
@@ -288,9 +288,10 @@ impl Lens {
     /// Let a visual centred at `x` (in the lens' coordinates) grow up to `max` times.
     pub fn attach(&self, v: &Visual, reach: f32, max: f32) -> Result<()> {
         let c = v.Compositor()?;
-        let near = "Max(0, 1 - Abs(this.Target.Offset.X + this.Target.Size.X / 2 - l.x) / r)";
+        let near = "Max(0, 1 - Abs(t.Offset.X + t.Size.X / 2 - l.x) / r)";
         let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1)")))?;
         e.SetReferenceParameter(h!("l"), &self.props)?;
+        e.SetReferenceParameter(h!("t"), v)?;
         e.SetScalarParameter(h!("r"), reach)?;
         e.SetScalarParameter(h!("m"), max - 1.0)?;
         v.StartAnimation(h!("Scale"), &e)
@@ -299,16 +300,16 @@ impl Lens {
         self.props.InsertScalar(h!("x"), x)
     }
     /// 1 while the pointer is over the bar, 0 otherwise. The way in blooms a touch past its
-    /// mark and settles; the way out only settles. Calm never blooms past, and with effects
-    /// reduced there is nothing to watch.
+    /// mark and settles — that overshoot is the Mac-like bounce the magnification is for, so it
+    /// plays whatever the style; the way out only settles. With effects reduced there is nothing
+    /// to watch.
     pub fn strength(&self, on: bool, motion: Motion) -> Result<()> {
         if motion.reduced {
             return put(&self.props, h!("k"), f32::from(on));
         }
         let c = self.props.Compositor()?;
         let (time, e) = if on {
-            let e = if motion.style == Style::Springy { bloom(&c)? } else { ease(&c)? };
-            (motion.magnify_in(), e)
+            (motion.magnify_in(), bloom(&c)?)
         } else {
             (motion.popover(), ease(&c)?)
         };
@@ -316,5 +317,66 @@ impl Lens {
         a.InsertKeyFrameWithEasingFunction(1.0, f32::from(on), &e)?;
         a.SetDuration(span(time))?;
         self.props.StartAnimation(h!("k"), &a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_motion::{Speed, Style};
+    use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DispatcherQueueOptions, DQTYPE_THREAD_CURRENT, DQTAT_COM_STA};
+
+    /// The compositor wants a dispatcher queue on this thread, as the shell gives it one before
+    /// it builds a `Gfx`. The controller must outlive everything built on the queue.
+    fn queue() -> windows::System::DispatcherQueueController {
+        unsafe {
+            CreateDispatcherQueueController(DispatcherQueueOptions {
+                dwSize: std::mem::size_of::<DispatcherQueueOptions>() as u32,
+                threadType: DQTYPE_THREAD_CURRENT,
+                apartmentType: DQTAT_COM_STA,
+            })
+            .expect("dispatcher queue")
+        }
+    }
+    fn motion(style: Style, speed: Speed) -> Motion {
+        Motion { style, speed, reduced: false }
+    }
+
+    /// Every path of `strength` must succeed. The shell throws errors away, so a failure here
+    /// freezes the lens at zero: no magnification at all, silently.
+    #[test]
+    fn strength_succeeds_on_every_path() {
+        let _q = queue();
+        let gfx = Gfx::new().unwrap();
+        let lens = Lens::new(&gfx).unwrap();
+        let reduced = Motion { style: Style::Springy, speed: Speed::Normal, reduced: true };
+        for (what, on, m) in [
+            ("calm enter", true, motion(Style::Calm, Speed::Relaxed)),
+            ("calm exit", false, motion(Style::Calm, Speed::Relaxed)),
+            ("springy enter", true, motion(Style::Springy, Speed::Normal)),
+            ("springy exit", false, motion(Style::Springy, Speed::Normal)),
+            ("reduced enter", true, reduced),
+            ("reduced exit", false, reduced),
+        ] {
+            lens.strength(on, m).unwrap_or_else(|e| panic!("{what}: {e}"));
+        }
+    }
+
+    /// The magnification expression must be accepted by the compositor. `attach` is the only place
+    /// the scale expression is built, and the shell throws its errors away — were the expression
+    /// rejected, an icon would simply never grow, with nothing left to say why. A headless
+    /// compositor cannot tick the animation, so this only proves the expression and its references
+    /// parse and start; whether the bloom then looks right is for the live app to say.
+    #[test]
+    fn attach_is_accepted_by_the_compositor() {
+        let _q = queue();
+        let gfx = Gfx::new().unwrap();
+        let lens = Lens::new(&gfx).unwrap();
+        let holder = gfx.compositor.CreateContainerVisual().unwrap();
+        holder.SetSize(Vector2 { X: 40.0, Y: 40.0 }).unwrap();
+        let v: Visual = holder.cast().unwrap();
+        lens.attach(&v, 92.0, 1.55).unwrap_or_else(|e| panic!("attach: {e}"));
+        // The pointer position feeds the same expression; it must take too.
+        lens.follow(19.0).unwrap();
     }
 }
