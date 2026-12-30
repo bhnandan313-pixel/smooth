@@ -184,15 +184,17 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-/// Corner radius of the glass.
+/// Corner radius of the glass. One scale for the whole system, so that every piece echoes the
+/// one above it: a pill for the bar, 24 for panels, 20 for widgets, 16 for menus, 14 for the
+/// previews carried between them, 10 for tips.
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
         What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
-        What::Carried(_) => 15.0,
-        What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
-        _ => 28.0,
+        What::Menu(_) => 16.0,
+        What::Carried(_) => 14.0,
+        What::Tip(_) => 10.0,
+        What::Widget(_) | What::Weather | What::Windows(_) => 20.0,
+        _ => 24.0,
     }
 }
 

@@ -8,7 +8,7 @@ use smooth_core::release::{Note, Release, Version};
 use smooth_core::{rect, Rect};
 
 const W: f32 = 440.0;
-const PAD: f32 = 22.0;
+const PAD: f32 = 24.0;
 const HEAD: f32 = 46.0;
 const FOOT: f32 = 38.0;
 /// The notes scroll when there are more than fit in here.
@@ -98,11 +98,11 @@ pub fn draw(ui: &mut Ui) {
         let done = r.w * v;
         for (x, w, back, ink) in [(done, r.w - done, c.track, c.text), (0.0, done, c.accent, c.on_accent)] {
             ui.p.clip(rect(r.x + x, r.y, w, r.h));
-            ui.p.fill(r, 14.0, back);
+            ui.p.fill(r, 12.0, back);
             ui.center(label, r, 13.0, 600, ink);
             ui.p.unclip();
         }
-        ui.spot(r, label, 14.0, Act::None).glow = None;
+        ui.spot(r, label, 12.0, Act::None).glow = None;
         return;
     }
     let mut last = |label: &str, kind, act| {
