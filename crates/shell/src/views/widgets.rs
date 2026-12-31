@@ -35,7 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Github => (560.0, if st.github_3d { 360.0 } else { 290.0 }),
             Island::ScreenTime => {
                 let apps = if st.screen_apps { 8.0 + 6.0 * 38.0 } else { 0.0 };
-                (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 36.0 + apps)
+                (350.0, PAD * 2.0 + 40.0 + 176.0 + 10.0 + 78.0 + 8.0 + 36.0 + apps)
             }
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -518,6 +518,75 @@ fn streak(st: &State, today: Date) -> u64 {
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
 }
 
+fn smoothstep(min: f32, max: f32, v: f32) -> f32 {
+    let x = ((v - min) / (max - min)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+fn dither_hash(x: f32, y: f32) -> f32 {
+    let h = (x * 12.9898 + y * 78.233).sin() * 43_758.547;
+    h - h.floor()
+}
+fn donut_palette(dark: bool) -> [Color; 5] {
+    let hex = if dark { ["#FFFFFF", "#E2E8F0", "#CBD5E1", "#94A3B8", "#64748B"] } else { ["#0F172A", "#334155", "#475569", "#64748B", "#94A3B8"] };
+    hex.map(|s| Color::parse(s).unwrap_or(Color::WHITE))
+}
+fn draw_dither_donut(ui: &mut Ui, area: Rect, shares: &[f32], total_text: &str, sub_text: &str) {
+    let c = ui.c;
+    let pal = donut_palette(c.dark);
+    let (cx, cy) = (area.cx(), area.cy());
+    let (r_in, r_out, cell) = (48.0_f32, 78.0_f32, 4.4_f32);
+    let gap = 0.07_f32;
+    let tau = std::f32::consts::TAU;
+
+    let mut slices = Vec::with_capacity(shares.len());
+    let mut angle = -std::f32::consts::FRAC_PI_2;
+    for (i, &share) in shares.iter().enumerate() {
+        let sweep = share * tau;
+        if sweep > 0.001 {
+            let a_start = angle + gap / 2.0;
+            let a_end = (angle + sweep - gap / 2.0).max(a_start);
+            slices.push((a_start, a_end, pal[i.min(pal.len() - 1)]));
+        }
+        angle += sweep;
+    }
+
+    let mut dx = -r_out;
+    while dx <= r_out {
+        let mut dy = -r_out;
+        while dy <= r_out {
+            let dist = dx.hypot(dy);
+            if dist >= r_in && dist <= r_out {
+                let a = dy.atan2(dx);
+                let col = if slices.is_empty() {
+                    Some(c.track)
+                } else {
+                    slices.iter().find_map(|&(a_start, a_end, col)| {
+                        let mut na = a - a_start;
+                        while na < 0.0 {
+                            na += tau;
+                        }
+                        while na >= tau {
+                            na -= tau;
+                        }
+                        (na <= a_end - a_start).then_some(col.alpha(0.80))
+                    })
+                };
+                if let Some(col) = col {
+                    let fullness = smoothstep(0.62, 1.0, (dist - r_in) / (r_out - r_in));
+                    let wave = smoothstep(-1.5, 1.5, (dist * 0.1).sin() + (a * 3.0).sin() + ((dx + dy) * 0.05).sin());
+                    let jitter = dither_hash(dx + 100.0, dy + 100.0);
+                    let size = cell * (0.34 + 0.36 * fullness + 0.26 * wave) * (0.78 + 0.42 * jitter);
+                    ui.p.fill(rect(cx + dx - size / 2.0, cy + dy - size / 2.0, size, size), 0.7, col);
+                }
+            }
+            dy += cell;
+        }
+        dx += cell;
+    }
+
+    ui.center(total_text, rect(cx - r_in + 4.0, cy - 17.0, (r_in - 4.0) * 2.0, 24.0), 19.0, 600, c.text);
+    ui.center(sub_text, rect(cx - r_in + 4.0, cy + 7.0, (r_in - 4.0) * 2.0, 16.0), 11.5, 400, c.dim);
+}
 fn screen(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let today = st.today();
@@ -536,10 +605,26 @@ fn screen(ui: &mut Ui, mut a: Rect) {
         _ => smooth_core::i18n::long_date(day),
     };
     ui.text(tr("Screen time"), h, 15.0, 600, c.text);
-    let mut t = a.cut_top(60.0);
-    ui.text(&span(st.screen.total(day)), rect(t.x, t.y, t.w, 34.0), 28.0, 600, c.text);
-    ui.text(&name, rect(t.x, t.y + 35.0, t.w, 18.0), 12.5, 400, c.dim);
-    t = a.cut_top(118.0);
+
+    let total_secs = st.screen.total(day);
+    let top_donut = st.screen.top(day, 5);
+    let shares: Vec<f32> = if total_secs > 0 && !top_donut.is_empty() {
+        let mut s: Vec<f32> = top_donut.iter().map(|(_, secs)| *secs as f32 / total_secs as f32).collect();
+        let sum: f32 = s.iter().sum();
+        if sum < 0.999 {
+            if let Some(last) = s.last_mut() {
+                *last += 1.0 - sum;
+            }
+        }
+        s
+    } else {
+        vec![]
+    };
+    let donut_area = a.cut_top(176.0);
+    a.cut_top(10.0);
+    draw_dither_donut(ui, donut_area, &shares, &span(total_secs), &name);
+
+    let t = a.cut_top(78.0);
     a.cut_top(8.0);
     let first = day.week_start(st.cfg.general.week_starts_monday);
     let week: Vec<_> = (0..7).map(|i| first.add(i)).collect();
@@ -570,15 +655,21 @@ fn screen(ui: &mut Ui, mut a: Rect) {
         return;
     }
     a.cut_top(8.0);
+    let pal = donut_palette(c.dark);
     let top = st.screen.top(day, 6);
     if top.is_empty() {
         ui.text(tr("Nothing recorded that day"), a.cut_top(38.0), 13.0, 400, c.faint);
     }
-    for (id, s) in top {
+    for (idx, (id, s)) in top.into_iter().enumerate() {
         let mut r = a.cut_top(38.0);
-        ui.picture(&IconRef::App(id.clone()), r.cut_left(26.0).center(24.0, 24.0));
-        r.cut_left(10.0);
-        ui.right(&span(s), r.cut_right(74.0), 12.5, 600, c.text);
+        let dot = r.cut_left(10.0);
+        ui.p.circle(dot.cx() - 1.0, dot.cy(), 3.2, pal[idx.min(pal.len() - 1)]);
+        r.cut_left(4.0);
+        ui.picture(&IconRef::App(id.clone()), r.cut_left(24.0).center(22.0, 22.0));
+        r.cut_left(8.0);
+        let pct = if total_secs > 0 { format!("{}%", ((s as f32 / total_secs as f32) * 100.0).round() as u32) } else { String::new() };
+        ui.right(&pct, r.cut_right(36.0), 11.5, 400, c.faint);
+        ui.right(&span(s), r.cut_right(62.0), 12.5, 600, c.text);
         ui.text(&st.app_name(&id), r, 13.0, 400, c.text);
     }
 }
