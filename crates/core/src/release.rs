@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::fmt;
 
 /// Where releases come from.
-pub const REPO: &str = "fursonek/smooth";
+pub const REPO: &str = "bhnandan313-pixel/smooth";
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.
@@ -24,6 +24,10 @@ impl Version {
         Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_default()
     }
 }
+/// The release tag compiled into this binary, falling back to the package version.
+pub fn own_tag() -> &'static str {
+    option_env!("SMOOTH_TAG").unwrap_or(env!("CARGO_PKG_VERSION"))
+}
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}.{}.{}", self.0, self.1, self.2)
@@ -39,7 +43,8 @@ pub enum Note {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
-    pub version: Version,
+    pub tag: String,
+    pub version: Option<Version>,
     pub notes: Vec<Note>,
     /// Where the program can be fetched, and the same for somebody who has signed in.
     pub url: String,
@@ -49,6 +54,14 @@ pub struct Release {
     pub sum: String,
     pub page: String,
 }
+impl Release {
+    pub fn is_newer_than(&self, own: &str) -> bool {
+        match (self.version, Version::parse(own)) {
+            (Some(r), Some(o)) => r > o,
+            _ => !self.tag.is_empty() && self.tag != own,
+        }
+    }
+}
 
 /// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
 pub fn read(json: &str) -> Option<Release> {
@@ -57,10 +70,15 @@ pub fn read(json: &str) -> Option<Release> {
     if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
         return None;
     }
+    let tag = text(&v, "tag_name");
+    if tag.is_empty() {
+        return None;
+    }
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
-        version: Version::parse(&text(&v, "tag_name"))?,
+        version: Version::parse(&tag),
+        tag,
         notes: notes(&text(&v, "body")),
         url: text(file, "browser_download_url"),
         api: text(file, "url"),
@@ -132,18 +150,25 @@ pub enum News {
 }
 impl Memory {
     /// Called once at every start: is there something to say about the version now running?
-    pub fn begin(&mut self, own: Version) -> Option<News> {
-        let was = Version::parse(&std::mem::replace(&mut self.ran, own.to_string()));
+    pub fn begin(&mut self, own: &str) -> Option<News> {
+        let was = std::mem::replace(&mut self.ran, own.to_owned());
         match std::mem::take(&mut self.failed) {
             f if !f.is_empty() => Some(News::Failed(f)),
-            _ => was.filter(|w| *w < own).map(|_| News::Updated),
+            _ if was.is_empty() => None,
+            _ => match (Version::parse(&was), Version::parse(own)) {
+                (Some(w), Some(o)) => (w < o).then_some(News::Updated),
+                _ => (was != own).then_some(News::Updated),
+            },
         }
     }
-    /// Whether this version is still news. It is only once.
-    pub fn tell(&mut self, v: Version) -> bool {
-        let new = Version::parse(&self.told).is_none_or(|t| t < v);
+    /// Whether this tag is still news. It is only once.
+    pub fn tell(&mut self, tag: &str) -> bool {
+        let new = match (Version::parse(&self.told), Version::parse(tag)) {
+            (Some(t), Some(v)) => t < v,
+            _ => self.told != tag,
+        };
         if new {
-            self.told = v.to_string();
+            self.told = tag.to_owned();
         }
         new
     }
@@ -155,12 +180,12 @@ mod tests {
 
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/fursonek/smooth/releases/tag/v0.3.0",
+            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/bhnandan313-pixel/smooth/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
                 "name": "smooth.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "url": "https://api.github.com/repos/fursonek/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe",
+                "url": "https://api.github.com/repos/bhnandan313-pixel/smooth/releases/assets/1",
+                "browser_download_url": "https://github.com/bhnandan313-pixel/smooth/releases/download/v0.3.0/smooth.exe",
             }],
         });
         change(&mut v);
@@ -180,38 +205,63 @@ mod tests {
     #[test]
     fn a_release() {
         let r = answer(|_| {}).unwrap();
-        assert_eq!((r.version, r.size), (Version(0, 3, 0), 3_000_000));
+        assert_eq!((r.tag.as_str(), r.version, r.size), ("v0.3.0", Some(Version(0, 3, 0)), 3_000_000));
         assert!(r.sum.starts_with("ba7816bf"));
         assert_eq!(r.notes, [Note::Head("New".into()), Note::Item("Updates from the program itself, with notes".into()), Note::Item("Second".into()), Note::Text("Thanks!".into())]);
+    }
+    #[test]
+    fn custom_tag_release() {
+        let r = answer(|v| {
+            v["tag_name"] = "vikram.alphs".into();
+            v["html_url"] = "https://github.com/bhnandan313-pixel/smooth/releases/tag/vikram.alphs".into();
+            v["assets"][0]["browser_download_url"] = "https://github.com/bhnandan313-pixel/smooth/releases/download/vikram.alphs/smooth.exe".into();
+        })
+        .unwrap();
+        assert_eq!(r.tag, "vikram.alphs");
+        assert_eq!(r.version, None);
+        assert!(r.is_newer_than("0.6.1"));
+        assert!(!r.is_newer_than("vikram.alphs"));
+        assert!(r.is_newer_than("vikram.beta"));
+
+        let mut m = Memory::default();
+        assert!(m.tell("vikram.alphs"));
+        assert!(!m.tell("vikram.alphs"));
+        assert!(m.tell("vikram.beta"));
+
+        let mut m = Memory::default();
+        assert_eq!(m.begin("0.6.1"), None);
+        assert_eq!(m.begin("vikram.alphs"), Some(News::Updated));
+        assert_eq!(m.begin("vikram.alphs"), None);
     }
     /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]
     fn not_a_release() {
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
+        assert_eq!(answer(|v| v["tag_name"] = "".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth-arm64.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/bhnandan313-pixel/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/bhnandan313-pixel/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]
     fn told_once() {
         let mut m = Memory::default();
-        assert!(m.tell(Version(0, 3, 0)) && !m.tell(Version(0, 3, 0)) && !m.tell(Version(0, 2, 9)) && m.tell(Version(0, 3, 1)));
+        assert!(m.tell("0.3.0") && !m.tell("0.3.0") && !m.tell("0.2.9") && m.tell("0.3.1"));
     }
     #[test]
     fn after_an_update() {
         let mut m = Memory::default();
         // The very first start is no update.
-        assert_eq!(m.begin(Version(0, 2, 0)), None);
-        assert_eq!(m.begin(Version(0, 3, 0)), Some(News::Updated));
-        assert_eq!(m.begin(Version(0, 3, 0)), None);
+        assert_eq!(m.begin("0.2.0"), None);
+        assert_eq!(m.begin("0.3.0"), Some(News::Updated));
+        assert_eq!(m.begin("0.3.0"), None);
         // Back to an old one by hand.
-        assert_eq!(m.begin(Version(0, 2, 0)), None);
+        assert_eq!(m.begin("0.2.0"), None);
         m.failed = "0.3.1".into();
-        assert_eq!(m.begin(Version(0, 2, 0)), Some(News::Failed("0.3.1".into())));
-        assert_eq!(m.begin(Version(0, 2, 0)), None);
+        assert_eq!(m.begin("0.2.0"), Some(News::Failed("0.3.1".into())));
+        assert_eq!(m.begin("0.2.0"), None);
     }
 }

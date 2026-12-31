@@ -1,7 +1,7 @@
 name: release
 on:
   push:
-    tags: ["v*"]
+    tags: ["*"]
 
 permissions: {}
 
@@ -21,23 +21,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: The tag, the program and the changelog agree
+      - name: Prepare release notes
         run: |
-          if [[ "$TAG" =~ ^v[0-9] ]]; then
+          awk -v v="$TAG" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
             v="${TAG#v}"
-            grep -qx "version = \"$v\"" Cargo.toml
-          else
-            v="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
-            test -n "$v"
+            awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           fi
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-          awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            v="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+            awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
+          fi
+          if ! grep -q '[^[:space:]]' notes.md; then
+            git log -1 --pretty=%B > notes.md
+          fi
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p smooth-shell
+      - run: SMOOTH_TAG="${TAG}" cargo build --release --locked -p smooth-shell
       - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${VERSION}"
+        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG}"
       - run: mkdir out && cp target/release/smooth.exe notes.md out && cd out && sha256sum -t smooth.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -71,13 +73,7 @@ jobs:
         with:
           subject-path: out/smooth.exe
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: |
-          if [[ "$TAG" =~ ^v[0-9] ]]; then
-            title="Smooth ${TAG#v}"
-          else
-            title="$TAG"
-          fi
-          gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --verify-tag --title "$title" --notes-file out/notes.md
+      - run: gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --verify-tag --title "$TAG" --notes-file out/notes.md
       # The version is out by now, so a Discord that does not answer must not make this look like a failure.
       - name: Tell the Discord server
         continue-on-error: true

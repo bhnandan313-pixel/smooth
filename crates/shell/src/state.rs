@@ -7,7 +7,7 @@ use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
-use smooth_core::release::{Release, Version};
+use smooth_core::release::Release;
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -303,9 +303,9 @@ pub enum Stage {
     Failed(String),
 }
 impl Update {
-    /// A version newer than this one.
+    /// A release newer than this one.
     pub fn newer(&self) -> Option<&Release> {
-        self.release.as_ref().filter(|r| r.version > Version::own())
+        self.release.as_ref().filter(|r| r.is_newer_than(smooth_core::release::own_tag()))
     }
     pub fn busy(&self) -> bool {
         matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
