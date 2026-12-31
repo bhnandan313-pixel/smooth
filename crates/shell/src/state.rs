@@ -219,6 +219,7 @@ pub enum Act {
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),
+    ScreenApps,
     Url(String),
     Reveal(String),
     Copy(String),
@@ -430,6 +431,7 @@ pub struct State {
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
     pub screen_day: i64,
+    pub screen_apps: bool,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
     pub monitor: isize,
@@ -511,6 +513,7 @@ impl State {
             sort: Sort::All,
             selected: 0,
             screen_day: 0,
+            screen_apps: false,
             wifi_ask: None,
             switch: vec![],
             monitor: 0,

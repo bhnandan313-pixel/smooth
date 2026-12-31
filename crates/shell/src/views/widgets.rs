@@ -32,7 +32,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
-            Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
+            Island::ScreenTime => {
+                let apps = if st.screen_apps { 8.0 + 6.0 * 38.0 } else { 0.0 };
+                (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 36.0 + apps)
+            }
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
@@ -438,6 +441,13 @@ fn screen(ui: &mut Ui, mut a: Rect) {
             ui.spot(r, &format!("{}: {}", weekday(d.weekday()), span(st.screen.total(d))), 9.0, Act::ScreenDay(d.days() - today.days())).role = Role::Radio(d == day);
         }
     }
+    let btn = a.cut_top(36.0);
+    let label = if st.screen_apps { tr("Hide apps") } else { tr("Show apps") };
+    ui.button(btn, None, label, Kind::Normal, Act::ScreenApps);
+    if !st.screen_apps {
+        return;
+    }
+    a.cut_top(8.0);
     let top = st.screen.top(day, 6);
     if top.is_empty() {
         ui.text(tr("Nothing recorded that day"), a.cut_top(38.0), 13.0, 400, c.faint);

@@ -434,11 +434,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::ScreenTime => {
-            for (id, _) in st.screen.top(day, 3) {
-                f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
-                f.gap(3.0);
-            }
-            f.gap(5.0);
+            f.icon(g::SCREEN, 14.0, c.dim);
+            f.gap(8.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
         Island::Wallpaper => {

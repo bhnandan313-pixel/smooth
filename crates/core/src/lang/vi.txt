@@ -558,3 +558,5 @@ Auto = Tự động
 macOS Dock style = Kiểu Dock macOS
 Cosine wave magnification, expanding dock, click bounce and round dots = Phóng to sóng cosin, thanh tự mở rộng, nảy khi nhấp và chấm tròn
 Don't show again = Không hiển thị lại
+Show apps = Hiện ứng dụng
+Hide apps = Ẩn ứng dụng

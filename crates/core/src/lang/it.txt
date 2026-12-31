@@ -554,3 +554,5 @@ Auto = Auto
 macOS Dock style = Stile Dock macOS
 Cosine wave magnification, expanding dock, click bounce and round dots = Ingrandimento a onda coseno, dock espandibile, rimbalzo al clic e punti rotondi
 Don't show again = Non mostrare più
+Show apps = Mostra app
+Hide apps = Nascondi app

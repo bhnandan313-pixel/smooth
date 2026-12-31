@@ -348,6 +348,10 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::ScreenApps => {
+                self.st.screen_apps ^= true;
+                self.dirty |= topic::VIEW;
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);

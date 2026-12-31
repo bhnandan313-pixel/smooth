@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## peek-2
+
+### Better
+
+- Screen time on the bar and in its popup now shows only your total time and 7-day graph by default, with a "Show apps" / "Hide apps" button to expand the used apps list when needed.
+
 ## peek-1
 
 ### New
