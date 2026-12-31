@@ -2,6 +2,7 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::Color;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
@@ -31,7 +32,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
-            Island::Github => (400.0, 260.0),
+            Island::Github => (560.0, if st.github_3d { 360.0 } else { 290.0 }),
             Island::ScreenTime => {
                 let apps = if st.screen_apps { 8.0 + 6.0 * 38.0 } else { 0.0 };
                 (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 36.0 + apps)
@@ -359,35 +360,156 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
 }
 
+fn github_palette(dark: bool, empty: Color) -> [Color; 5] {
+    if dark {
+        [empty, Color::parse("#0e4429").unwrap_or(empty), Color::parse("#006d32").unwrap_or(empty), Color::parse("#26a641").unwrap_or(empty), Color::parse("#39d353").unwrap_or(empty)]
+    } else {
+        [empty, Color::parse("#c6e48b").unwrap_or(empty), Color::parse("#7bc96f").unwrap_or(empty), Color::parse("#239a3b").unwrap_or(empty), Color::parse("#196127").unwrap_or(empty)]
+    }
+}
+fn shade(c: Color, k: f32) -> Color {
+    Color { r: (c.r * k).clamp(0.0, 1.0), g: (c.g * k).clamp(0.0, 1.0), b: (c.b * k).clamp(0.0, 1.0), a: c.a }
+}
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
-    title(ui, &mut a, "GitHub", user);
+    let mut h = a.cut_top(30.0);
+    a.cut_top(8.0);
+    let toggle = h.cut_right(84.0).center(84.0, 28.0);
+    ui.segments(toggle, &[("2D".into(), !st.github_3d, Act::Github3d(false)), ("3D".into(), st.github_3d, Act::Github3d(true))]);
+    h.cut_right(8.0);
+    let name_w = ui.p.measure("GitHub", 15.0, 600) + 10.0;
+    ui.text("GitHub", h.cut_left(name_w), 15.0, 600, c.text);
+    if !user.is_empty() {
+        let handle = format!("@{user}");
+        let hw = ui.p.measure(&handle, 12.5, 400).min(h.w);
+        let hr = h.cut_left(hw);
+        ui.text(&handle, hr, 12.5, 400, c.dim);
+        ui.spot(hr, tr("Open profile"), 6.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
+    }
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
         ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
         return;
     }
     let today = st.today();
-    let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
-    let row = a.cut_top(56.0).columns(3, 8.0);
-    for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(st, today))]) {
-        ui.card(r);
-        ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
-        ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
-    }
-    a.cut_top(12.0);
-    let weeks = 24;
+    let weeks: i64 = 52;
     let first = today.week_start(st.cfg.general.week_starts_monday).add(-(weeks - 1) * 7);
-    let cell = (a.w + 3.0) / weeks as f32;
+    let total_days = ((today.days() - first.days()) + 1).max(0) as usize;
+    let mut grid = vec![(0u8, 0u32); total_days];
+    let mut total: u64 = 0;
+    let mut max_count: u32 = 0;
     for d in &st.github {
         let n = d.0.days() - first.days();
-        if n >= 0 && d.0 <= today {
-            ui.p.fill(rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
+        if n >= 0 && (n as usize) < total_days {
+            grid[n as usize] = (d.1.min(4), d.2);
+            total += d.2 as u64;
+            max_count = max_count.max(d.2);
         }
     }
-    let area = rect(a.x, a.y, a.w, 7.0 * cell);
-    ui.spot(area, tr("Open profile"), 6.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
+    let mut longest: u64 = 0;
+    let mut run: u64 = 0;
+    for &(_, count) in &grid {
+        if count > 0 {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    let row = a.cut_top(54.0).columns(4, 8.0);
+    for (r, (l, v)) in row.into_iter().zip([(tr("Total"), total), (tr("Busiest day"), max_count as u64), (tr("Longest streak"), longest), (tr("Streak"), streak(st, today))]) {
+        ui.card(r);
+        ui.text(&v.to_string(), rect(r.x + 12.0, r.y + 6.0, r.w - 18.0, 24.0), 17.0, 600, c.text);
+        ui.text(l, rect(r.x + 12.0, r.y + 30.0, r.w - 18.0, 16.0), 11.0, 400, c.dim);
+    }
+    a.cut_top(10.0);
+    let mut foot = a.cut_bottom(18.0);
+    a.cut_bottom(6.0);
+    let pal = github_palette(c.dark, c.track);
+    ui.card(a);
+    let inner = a.inset(12.0, 12.0);
+    if !st.github_3d {
+        let gap = 2.0;
+        let cell = ((inner.w + gap) / weeks as f32).min((inner.h + gap) / 7.0);
+        let grid_w = cell * weeks as f32 - gap;
+        let grid_h = cell * 7.0 - gap;
+        let ox = inner.x + (inner.w - grid_w) / 2.0;
+        let oy = inner.y + (inner.h - grid_h) / 2.0;
+        let s = (cell - gap).max(1.0);
+        for (i, &(lv, _)) in grid.iter().enumerate() {
+            let (wk, dy) = ((i / 7) as f32, (i % 7) as f32);
+            ui.p.fill(rect(ox + wk * cell, oy + dy * cell, s, s), (s * 0.22).max(1.5), pal[lv as usize]);
+        }
+    } else {
+        // Isometric skyline projection (yaw = 45°, elev = 34°).
+        let yaw = std::f32::consts::FRAC_PI_4;
+        let elev = 34.0_f32.to_radians();
+        let (cs, sn, se, ce) = (yaw.cos(), yaw.sin(), elev.sin(), elev.cos());
+        let proj = |x: f32, y: f32, z: f32| -> (f32, f32) { (x * cs - y * sn, (x * sn + y * cs) * se - z * ce) };
+        let bar_h = |count: u32| -> f32 {
+            if count > 0 && max_count > 0 {
+                0.4 + (count as f32 / max_count as f32).powf(0.85) * 7.2
+            } else {
+                0.2
+            }
+        };
+        let w = 0.88_f32;
+        let off = (1.0 - w) / 2.0;
+        let (mut minx, mut maxx, mut miny, mut maxy) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for (i, &(_, count)) in grid.iter().enumerate() {
+            let (x0, y0) = ((i / 7) as f32 + off, (i % 7) as f32 + off);
+            let z = bar_h(count);
+            for (px, py, pz) in [(x0, y0, z), (x0 + w, y0, z), (x0, y0 + w, z), (x0 + w, y0 + w, 0.0), (x0, y0 + w, 0.0), (x0 + w, y0, 0.0)] {
+                let (sx, sy) = proj(px, py, pz);
+                minx = minx.min(sx);
+                maxx = maxx.max(sx);
+                miny = miny.min(sy);
+                maxy = maxy.max(sy);
+            }
+        }
+        let bw = (maxx - minx).max(1e-4);
+        let bh = (maxy - miny).max(1e-4);
+        let s = (inner.w / bw).min(inner.h / bh);
+        let ox = inner.x + (inner.w - bw * s) / 2.0 - minx * s;
+        let oy = inner.y + (inner.h - bh * s) / 2.0 - miny * s;
+        let pt = |x: f32, y: f32, z: f32| -> (f32, f32) {
+            let (sx, sy) = proj(x, y, z);
+            (ox + sx * s, oy + sy * s)
+        };
+        // Exact back-to-front painter's order for yaw = 45°: ascending (week, day).
+        for (i, &(lv, count)) in grid.iter().enumerate() {
+            let (x0, y0) = ((i / 7) as f32 + off, (i % 7) as f32 + off);
+            let (x1, y1) = (x0 + w, y0 + w);
+            let z = bar_h(count);
+            let col = pal[lv as usize];
+            // +y face (left)
+            ui.p.polygon(&[pt(x0, y1, 0.0), pt(x1, y1, 0.0), pt(x1, y1, z), pt(x0, y1, z)], shade(col, 0.84));
+            // +x face (right)
+            ui.p.polygon(&[pt(x1, y0, 0.0), pt(x1, y1, 0.0), pt(x1, y1, z), pt(x1, y0, z)], shade(col, 0.68));
+            // top face
+            ui.p.polygon(&[pt(x0, y0, z), pt(x1, y0, z), pt(x1, y1, z), pt(x0, y1, z)], col);
+        }
+    }
+    let open = tr("Open profile");
+    let ow = ui.p.measure(open, 11.5, 400) + 4.0;
+    let or = foot.cut_left(ow);
+    ui.text(open, or, 11.5, 400, c.dim);
+    ui.spot(or, open, 4.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
+
+    let more = tr("More");
+    let mw = ui.p.measure(more, 11.0, 400) + 2.0;
+    ui.right(more, foot.cut_right(mw), 11.0, 400, c.faint);
+    foot.cut_right(5.0);
+    for &col in pal.iter().rev() {
+        let sq = foot.cut_right(10.0).center(10.0, 10.0);
+        ui.p.fill(sq, 2.5, col);
+        foot.cut_right(3.0);
+    }
+    let less = tr("Less");
+    let lw = ui.p.measure(less, 11.0, 400) + 2.0;
+    foot.cut_right(2.0);
+    ui.right(less, foot.cut_right(lw), 11.0, 400, c.faint);
 }
 fn streak(st: &State, today: Date) -> u64 {
     let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);

@@ -341,7 +341,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai, Github],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -388,7 +388,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: "bhnandan313-pixel".into(), calendars: vec![], clipboard: true }
     }
 }
 

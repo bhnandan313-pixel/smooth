@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## skyline-1
+
+### New
+
+- Compact GitHub icon pill pinned to the bottom-right corner of the bar (toggleable under Settings → Bar → Islands → GitHub), hiding and appearing together with the bar.
+- Clicking the GitHub pill opens a full-year Contribution Skyline with a 2D / 3D isometric toggle, shaded 3D bars, and Total, Busiest day, Longest streak, and Current streak stats.
+
 ## peek-2
 
 ### Better

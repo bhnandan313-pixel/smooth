@@ -88,6 +88,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            Island::Github => Some("GitHub".into()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };
@@ -420,18 +421,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Github => {
-            let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
-            f.icon(g::CODE, 14.0, c.dim);
-            f.gap(8.0);
-            f.text(&today.to_string(), 13.0, 600, c.text);
-            f.gap(5.0);
-            f.text(tr("today"), 12.5, 400, c.dim);
-            f.gap(9.0);
-            for i in (0..7).rev() {
-                let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
-                f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
-                f.gap(if i > 0 { 3.0 } else { 0.0 });
-            }
+            return f.add(H, |ui, r| {
+                let (cx, cy) = (r.cx(), r.cy());
+                // Stylized GitHub mark: circular head with two ears and subtle body silhouette.
+                ui.p.circle(cx, cy, 10.5, c.text.alpha(0.14));
+                ui.p.polygon(&[(cx - 5.2, cy - 1.5), (cx - 4.8, cy - 6.8), (cx - 1.4, cy - 4.2)], c.text);
+                ui.p.polygon(&[(cx + 5.2, cy - 1.5), (cx + 4.8, cy - 6.8), (cx + 1.4, cy - 4.2)], c.text);
+                ui.p.circle(cx, cy - 0.5, 5.4, c.text);
+                ui.p.fill(rect(cx - 2.7, cy + 3.2, 5.4, 4.4), 2.2, c.text);
+                // Small eyes cut out in background color.
+                let eye = if c.dark { Color { r: 0.09, g: 0.11, b: 0.13, a: 1.0 } } else { Color::WHITE };
+                ui.p.circle(cx - 2.0, cy - 0.8, 1.0, eye);
+                ui.p.circle(cx + 2.0, cy - 0.8, 1.0, eye);
+            });
         }
         Island::ScreenTime => {
             f.icon(g::SCREEN, 14.0, c.dim);
@@ -458,12 +460,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
 /// Seconds since 1970 in UTC; the state keeps local time.
 pub fn utc(_: &State) -> i64 {
     smooth_platform::util::now()
-}
-pub fn level_color(c: &Palette, level: u8) -> Color {
-    match level {
-        0 => c.track,
-        n => c.accent.alpha([0.35, 0.55, 0.78, 1.0][(n as usize - 1).min(3)]),
-    }
 }
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {

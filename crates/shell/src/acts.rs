@@ -352,6 +352,10 @@ impl App {
                 self.st.screen_apps ^= true;
                 self.dirty |= topic::VIEW;
             }
+            Act::Github3d(v) => {
+                self.st.github_3d = v;
+                self.dirty |= topic::VIEW;
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);

@@ -42,13 +42,32 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
-    let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own.
+    // The GitHub icon pill also pins to the bottom-right corner (immediately left of ShowDesktop if both are shown).
+    let desktop = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+    let github_pos = items.iter().position(|i| i.kind == Island::Github);
+    let github = github_pos.map(|idx| {
+        let i = items.remove(idx);
+        let right = desktop.as_ref().map_or(ctx.w - MARGIN, |d| d.x - GAP);
+        Placed { kind: i.kind, x: (right - i.w).floor(), w: i.w }
+    });
     let mut placed = row(&items, ctx.w, GAP);
-    let corner = corner.filter(|c| {
+    let mut right_edge = ctx.w - MARGIN;
+    let desktop = desktop.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
+            placed = row(&items, ctx.w, GAP);
+        } else {
+            right_edge = c.x - GAP;
+        }
+        room
+    });
+    let github = github.filter(|c| {
+        let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x) && c.x + c.w <= right_edge;
+        if !room {
+            let at = github_pos.unwrap_or(items.len()).min(items.len());
+            items.insert(at, Item { kind: c.kind, w: c.w });
             placed = row(&items, ctx.w, GAP);
         }
         room
@@ -63,8 +82,16 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         };
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
-    // Like everything next to a panel, it leaves when there is no room for both.
-    placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
+    // Like everything next to a panel, corner items leave when there is no room for both.
+    let mut right_limit = ctx.w - MARGIN;
+    if let Some(c) = desktop.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)) {
+        right_limit = c.x - GAP;
+        placed.push(c);
+    }
+    if let Some(c) = github.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x) && c.x + c.w <= right_limit) {
+        let at = placed.iter().position(|p| p.x > c.x).unwrap_or(placed.len());
+        placed.insert(at, c);
+    }
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
@@ -254,6 +281,7 @@ mod tests {
     fn the_button_for_the_desktop_goes_to_the_corner() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1536.4, 864.0);
+        st.cfg.bar.order.retain(|i| *i != Island::Github);
         let before = islands(&st, &sh, &mut ctx, None);
         st.cfg.bar.order.push(Island::ShowDesktop);
         let mut after = islands(&st, &sh, &mut ctx, None);
@@ -281,8 +309,8 @@ mod tests {
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
         let mut st = screen(0.0, 0.0).1;
-        // One that may stand apart from the row has a test of its own.
-        st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| *i != Island::ShowDesktop).collect();
+        // Ones that may stand apart from the row have a test of their own.
+        st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| !matches!(i, Island::ShowDesktop | Island::Github)).collect();
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);
