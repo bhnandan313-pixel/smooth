@@ -11,6 +11,7 @@ const W: f32 = 440.0;
 const PAD: f32 = 24.0;
 const HEAD: f32 = 46.0;
 const FOOT: f32 = 38.0;
+const MUTE_H: f32 = 30.0;
 /// The notes scroll when there are more than fit in here.
 const NOTES: f32 = 280.0;
 
@@ -42,7 +43,8 @@ fn trouble(st: &State, sh: &Shared) -> f32 {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let notes = st.update.release.as_ref().map_or(0.0, |r| places(sh, r, W - 2.0 * PAD).1);
     let notes = if notes > 0.0 { notes.min(NOTES) + 16.0 } else { 0.0 };
-    (W, (PAD + HEAD + notes + trouble(st, sh) + 18.0 + FOOT + PAD - 4.0).min(ctx.h - 24.0))
+    let mute = if st.update.newer().is_some() && !st.update.busy() { MUTE_H } else { 0.0 };
+    (W, (PAD + HEAD + notes + trouble(st, sh) + mute + 18.0 + FOOT + PAD - 4.0).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -68,6 +70,21 @@ pub fn draw(ui: &mut Ui) {
 
     let mut foot = a.cut_bottom(FOOT);
     a.cut_bottom(18.0);
+    if newer && !u.busy() {
+        let row = a.cut_bottom(MUTE_H);
+        let box_r = rect(row.x, row.cy() - 8.0, 16.0, 16.0);
+        if u.muted {
+            ui.p.fill(box_r, 4.5, c.accent);
+            ui.p.icon(g::CHECK, box_r, 11.0, c.on_accent);
+        } else {
+            ui.p.fill(box_r, 4.5, c.track);
+            ui.p.stroke(box_r, 4.5, 1.0, c.line);
+        }
+        let label = tr("Don't show again");
+        ui.text(label, rect(box_r.right() + 9.0, row.y, row.w - 25.0, row.h), 12.5, 400, c.dim);
+        let hit_w = (25.0 + ui.p.measure(label, 12.5, 400) + 10.0).min(row.w);
+        ui.spot(rect(row.x - 4.0, row.y, hit_w + 4.0, row.h), label, 8.0, Act::MuteUpdate).role = Role::Toggle(u.muted);
+    }
     if let Stage::Failed(e) = &u.stage {
         let r = a.cut_bottom(trouble(st, ui.p.shared()));
         ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), 12.5, c.bad);

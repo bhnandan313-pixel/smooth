@@ -376,12 +376,18 @@ impl Overlay {
                     if *i == Island::Apps {
                         s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
                     }
+                    if *i == Island::Pill {
+                        s.glass.attach_top(bottom)?;
+                    }
                     self.bar.push((*i, s));
                 }
                 None => {
                     // The floating pill grows from the top, like the bar at the top does.
                     let anchor = if bottom && *i == Island::Pill { (0.5, 0.0) } else { edge };
                     let s = Surface::new(&cx, &self.style, size, &what, *r, anchor)?;
+                    if *i == Island::Pill {
+                        s.glass.attach_top(bottom)?;
+                    }
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {

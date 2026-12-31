@@ -350,6 +350,109 @@ impl Lens {
     }
 }
 
+/// Two expressive eyes that drop down from the top pill when the camera is in use.
+pub struct Eyes {
+    pub visual: ContainerVisual,
+}
+impl Eyes {
+    pub fn new(gfx: &Gfx, r: Rect, k: f32, reduced: bool) -> Result<Eyes> {
+        let c = &gfx.compositor;
+        let visual = c.CreateContainerVisual()?;
+        visual.SetOffset(v3(r.x, r.y))?;
+        visual.SetSize(v2(r.w, r.h))?;
+
+        let (ew, eh, gap) = (17.0 * k, 21.0 * k, 10.0 * k);
+        let (pw, gw) = (8.5 * k, 2.8 * k);
+        let start_x = (r.w - (2.0 * ew + gap)) / 2.0;
+        let start_y = (r.h - eh) / 2.0;
+
+        let white = c.CreateColorBrushWithColor(ui_color(Color::WHITE.alpha(0.95)))?;
+        let dark = c.CreateColorBrushWithColor(ui_color(Color { r: 0.08, g: 0.10, b: 0.14, a: 1.0 }))?;
+        let glint_brush = c.CreateColorBrushWithColor(ui_color(Color::WHITE))?;
+
+        let kids = visual.Children()?;
+        for i in 0..2 {
+            let ex = start_x + i as f32 * (ew + gap);
+            let eye = c.CreateContainerVisual()?;
+            eye.SetOffset(v3(ex, start_y))?;
+            eye.SetSize(v2(ew, eh))?;
+            eye.SetCenterPoint(v3(ew / 2.0, eh / 2.0))?;
+
+            let sclera = c.CreateShapeVisual()?;
+            sclera.SetSize(v2(ew, eh))?;
+            let oval = c.CreateEllipseGeometry()?;
+            oval.SetCenter(v2(ew / 2.0, eh / 2.0))?;
+            oval.SetRadius(v2(ew / 2.0, eh / 2.0))?;
+            let s = c.CreateSpriteShapeWithGeometry(&oval)?;
+            s.SetFillBrush(&white)?;
+            sclera.Shapes()?.Append(&s)?;
+            eye.Children()?.InsertAtTop(&sclera)?;
+
+            let pupil = c.CreateContainerVisual()?;
+            pupil.SetOffset(v3(ew / 2.0, eh / 2.0))?;
+            pupil.SetSize(v2(0.0, 0.0))?;
+            let pvis = c.CreateShapeVisual()?;
+            pvis.SetOffset(v3(-pw / 2.0, -pw / 2.0))?;
+            pvis.SetSize(v2(pw, pw))?;
+            let pgeo = c.CreateEllipseGeometry()?;
+            pgeo.SetCenter(v2(pw / 2.0, pw / 2.0))?;
+            pgeo.SetRadius(v2(pw / 2.0, pw / 2.0))?;
+            let pshape = c.CreateSpriteShapeWithGeometry(&pgeo)?;
+            pshape.SetFillBrush(&dark)?;
+            pvis.Shapes()?.Append(&pshape)?;
+
+            let ggeo = c.CreateEllipseGeometry()?;
+            ggeo.SetCenter(v2(pw / 2.0 - pw * 0.18, pw / 2.0 - pw * 0.20))?;
+            ggeo.SetRadius(v2(gw / 2.0, gw / 2.0))?;
+            let gshape = c.CreateSpriteShapeWithGeometry(&ggeo)?;
+            gshape.SetFillBrush(&glint_brush)?;
+            pvis.Shapes()?.Append(&gshape)?;
+            pupil.Children()?.InsertAtTop(&pvis)?;
+            eye.Children()?.InsertAtTop(&pupil)?;
+            kids.InsertAtTop(&eye)?;
+
+            if !reduced {
+                let blink = c.CreateScalarKeyFrameAnimation()?;
+                for (t, v) in [(0.0, 1.0), (0.42, 1.0), (0.445, 0.08), (0.47, 1.0), (0.86, 1.0), (0.88, 0.08), (0.905, 1.0), (0.93, 0.08), (0.955, 1.0), (1.0, 1.0)] {
+                    blink.InsertKeyFrame(t, v)?;
+                }
+                blink.SetDuration(span(Duration::from_millis(6200)))?;
+                blink.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+                eye.StartAnimation(h!("Scale.Y"), &blink)?;
+
+                let smooth = ease(c)?;
+                let look_x = c.CreateScalarKeyFrameAnimation()?;
+                for (t, v) in [(0.0, 0.0), (0.15, -3.2 * k), (0.32, -3.2 * k), (0.50, 3.4 * k), (0.68, 3.4 * k), (0.82, 0.0), (1.0, 0.0)] {
+                    look_x.InsertKeyFrameWithEasingFunction(t, v, &smooth)?;
+                }
+                look_x.SetDuration(span(Duration::from_millis(5400)))?;
+                look_x.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+                pupil.StartAnimation(h!("Offset.X"), &look_x)?;
+
+                let look_y = c.CreateScalarKeyFrameAnimation()?;
+                for (t, v) in [(0.0, 0.0), (0.15, -k), (0.32, 1.2 * k), (0.50, -0.8 * k), (0.68, 1.4 * k), (0.82, 0.0), (1.0, 0.0)] {
+                    look_y.InsertKeyFrameWithEasingFunction(t, v, &smooth)?;
+                }
+                look_y.SetDuration(span(Duration::from_millis(5400)))?;
+                look_y.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+                pupil.StartAnimation(h!("Offset.Y"), &look_y)?;
+            }
+        }
+
+        if !reduced {
+            let e = ease(c)?;
+            let drop = c.CreateScalarKeyFrameAnimation()?;
+            drop.InsertKeyFrame(0.0, r.y - 24.0 * k)?;
+            drop.InsertKeyFrameWithEasingFunction(1.0, r.y, &e)?;
+            drop.SetDuration(span(Duration::from_millis(260)))?;
+            visual.StartAnimation(h!("Offset.Y"), &drop)?;
+            fade(&visual, Some(0.0), 1.0, Duration::from_millis(260), Duration::ZERO)?;
+        }
+
+        Ok(Eyes { visual })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,5 +534,12 @@ mod tests {
         let v: Visual = dot.cast().unwrap();
         lens.attach_shift(&v, 60.0, 126.0, 20.93).unwrap_or_else(|e| panic!("attach_shift: {e}"));
         lens.follow(42.0).unwrap();
+    }
+
+    #[test]
+    fn eyes_are_accepted_by_the_compositor() {
+        let _q = queue();
+        let gfx = Gfx::new().unwrap();
+        let _eyes = Eyes::new(&gfx, rect(0.0, 0.0, 120.0, 36.0), 1.0, false).unwrap_or_else(|e| panic!("eyes: {e}"));
     }
 }

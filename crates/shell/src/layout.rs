@@ -88,7 +88,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             }
         };
         let at = out.iter().filter(|(i, _)| order.iter().position(|o| *o == *i).unwrap_or(usize::MAX) < mid).count();
-        out.insert(at, (Island::Pill, rect(x, MARGIN, w, h)));
+        out.insert(at, (Island::Pill, rect(x, 0.0, w, h)));
     }
     out
 }
@@ -99,7 +99,7 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let inset = MARGIN + bar::pill_height(st) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     // With the bar at the bottom the pill floats above it: the popover fits between the two.
-    let room = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - (MARGIN + bar::pill_height(st) + 10.0) } else { ctx.h - inset - MARGIN };
+    let room = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - (bar::pill_height(st) + 10.0) } else { ctx.h - inset - MARGIN };
     let h = size.1.min(room.max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
@@ -194,7 +194,7 @@ mod tests {
             for (i, r) in &v {
                 match i {
                     Island::Pill => {
-                        assert!((r.cx() - w / 2.0).abs() <= 1.0 && (r.y - MARGIN).abs() < 0.5 && r.bottom() < h / 2.0, "{r:?} on {w}x{h}");
+                        assert!((r.cx() - w / 2.0).abs() <= 1.0 && r.y.abs() < 0.5 && r.bottom() < h / 2.0, "{r:?} on {w}x{h}");
                     }
                     _ => assert!(r.y > h / 2.0, "{i:?} {r:?} on {w}x{h}"),
                 }
@@ -203,7 +203,7 @@ mod tests {
             let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 500.0))));
             let r = v.iter().find(|(i, _)| *i == Island::Pill).unwrap().1;
             assert_eq!((r.w, r.h), (456.0, 500.0));
-            assert!((r.cx() - w / 2.0).abs() <= 1.0 && r.y >= MARGIN && r.bottom() <= h);
+            assert!((r.cx() - w / 2.0).abs() <= 1.0 && r.y.abs() < 0.5 && r.bottom() <= h);
         }
         // At the top edge the pill is one of the row, as it always was.
         let (mut ctx, mut st) = screen(1920.0, 1080.0);

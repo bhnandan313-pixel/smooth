@@ -140,6 +140,8 @@ pub struct Memory {
     pub ran: String,
     /// The newest one the user was told about.
     pub told: String,
+    /// A release tag the user asked not to be reminded about again.
+    pub muted: String,
     /// One that did not start and was taken back.
     pub failed: String,
 }
@@ -151,6 +153,9 @@ pub enum News {
 impl Memory {
     /// Called once at every start: is there something to say about the version now running?
     pub fn begin(&mut self, own: &str) -> Option<News> {
+        if self.muted == own {
+            self.muted.clear();
+        }
         let was = std::mem::replace(&mut self.ran, own.to_owned());
         match std::mem::take(&mut self.failed) {
             f if !f.is_empty() => Some(News::Failed(f)),
@@ -171,6 +176,22 @@ impl Memory {
             self.told = tag.to_owned();
         }
         new
+    }
+    /// Whether the user asked not to be notified about `tag` again.
+    pub fn is_muted(&self, tag: &str) -> bool {
+        if self.muted.is_empty() {
+            return false;
+        }
+        match (Version::parse(&self.muted), Version::parse(tag)) {
+            (Some(m), Some(t)) => t <= m,
+            _ => self.muted == tag,
+        }
+    }
+    pub fn mute(&mut self, tag: &str) {
+        self.muted = tag.to_owned();
+    }
+    pub fn unmute(&mut self) {
+        self.muted.clear();
     }
 }
 
@@ -263,5 +284,20 @@ mod tests {
         m.failed = "0.3.1".into();
         assert_eq!(m.begin("0.2.0"), Some(News::Failed("0.3.1".into())));
         assert_eq!(m.begin("0.2.0"), None);
+    }
+    #[test]
+    fn mute_suppresses_only_that_tag_until_newer() {
+        let mut m = Memory::default();
+        assert!(!m.is_muted("vikram.beta"));
+        m.mute("vikram.beta");
+        assert!(m.is_muted("vikram.beta"));
+        assert!(!m.is_muted("vikram.gamma"));
+        m.unmute();
+        assert!(!m.is_muted("vikram.beta"));
+
+        m.mute("0.6.1");
+        assert!(m.is_muted("0.6.1"));
+        assert!(m.is_muted("0.6.0"));
+        assert!(!m.is_muted("0.6.2"));
     }
 }

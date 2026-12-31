@@ -5,7 +5,7 @@ use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use crate::views::home;
 use smooth_compose::glass::{fade, fall, go, put, scale, tip, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Caret, Eyes, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -260,6 +260,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    eyes: Option<(Rect, Eyes)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
@@ -294,6 +295,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            eyes: None,
             marquee: None,
             sprites: HashMap::new(),
             gone: vec![],
@@ -445,6 +447,24 @@ impl Page {
             None => {
                 if let Some(f) = self.ring.take() {
                     self.drop_part(&f.visual);
+                }
+            }
+        }
+        match self.out.eyes {
+            Some(r) => {
+                let r = px(r, k);
+                if self.eyes.as_ref().is_none_or(|e| e.0 != r) {
+                    if let Some(e) = self.eyes.take() {
+                        self.drop_part(&e.1.visual);
+                    }
+                    let e = Eyes::new(cx.gfx, r, k, cx.motion.reduced)?;
+                    kids.InsertAtTop(&e.visual)?;
+                    self.eyes = Some((r, e));
+                }
+            }
+            None => {
+                if let Some(e) = self.eyes.take() {
+                    self.drop_part(&e.1.visual);
                 }
             }
         }

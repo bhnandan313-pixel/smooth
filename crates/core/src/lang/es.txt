@@ -556,3 +556,4 @@ km/h = km/h
 Auto = Auto
 macOS Dock style = Estilo Dock de macOS
 Cosine wave magnification, expanding dock, click bounce and round dots = Ampliación en onda coseno, dock expansible, rebote al hacer clic y puntos redondos
+Don't show again = No volver a mostrar

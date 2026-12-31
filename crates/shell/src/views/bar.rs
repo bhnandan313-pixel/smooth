@@ -13,6 +13,7 @@ use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
+const EYES_H: f32 = 34.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
@@ -55,19 +56,28 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
+    let h = if i == Island::Pill { pill_base_height(st) } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
-    (f.x.ceil(), h)
+    if i == Island::Pill {
+        let w = if !st.in_use.camera.is_empty() { f.x.max(120.0) } else { f.x };
+        (w.ceil(), pill_height(st))
+    } else {
+        (f.x.ceil(), h)
+    }
 }
-pub fn pill_height(st: &State) -> f32 {
+fn pill_base_height(st: &State) -> f32 {
     match st.pill() {
         Pill::Toast => 62.0,
         _ => PILL_H,
     }
 }
+pub fn pill_height(st: &State) -> f32 {
+    pill_base_height(st) + if !st.in_use.camera.is_empty() { EYES_H } else { 0.0 }
+}
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
+    let flow_h = if i == Island::Pill { pill_base_height(st) } else { h };
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
@@ -82,7 +92,10 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: flow_h }, st, ctx, i);
+    if i == Island::Pill && !st.in_use.camera.is_empty() {
+        ui.out.eyes = Some(rect(0.0, flow_h - 2.0, ui.p.area().w, EYES_H));
+    }
 }
 
 /// What an island says, in words.

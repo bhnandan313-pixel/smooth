@@ -556,3 +556,4 @@ km/h = km/h
 Auto = 自动
 macOS Dock style = macOS 程序坞样式
 Cosine wave magnification, expanding dock, click bounce and round dots = 余弦波放大、动态展开、点击弹跳和圆形指示点
+Don't show again = 不再提示

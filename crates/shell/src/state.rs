@@ -229,6 +229,7 @@ pub enum Act {
     /// Ask for a new version now.
     LookForUpdate,
     Update,
+    MuteUpdate,
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -291,6 +292,8 @@ pub struct Update {
     pub stage: Stage,
     /// When GitHub answered last, in local time.
     pub looked: Option<i64>,
+    /// Whether the user asked not to be reminded about the currently offered update.
+    pub muted: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Stage {

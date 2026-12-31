@@ -231,6 +231,8 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
+    /// Tag already shown as a toast during this run (not persisted, so it reappears after restart unless muted).
+    notified_update: Option<String>,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
@@ -329,6 +331,7 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
+            notified_update: None,
             pins_were: vec![],
             quit: false,
         };
@@ -2054,6 +2057,19 @@ impl App {
             crate::update::look(&self.link);
         }
     }
+    pub fn toggle_mute_update(&mut self) {
+        if let Some(r) = self.st.update.newer().cloned() {
+            if self.memory.is_muted(&r.tag) {
+                self.memory.unmute();
+                self.st.update.muted = false;
+            } else {
+                self.memory.mute(&r.tag);
+                self.st.update.muted = true;
+            }
+            let _ = store::save(&crate::update::memory_file(), &self.memory);
+            self.dirty |= topic::UPDATE;
+        }
+    }
     fn newest(&mut self, a: Answer) {
         let u = &mut self.st.update;
         if u.busy() {
@@ -2071,15 +2087,13 @@ impl App {
                 self.later(Tick::Update, 30 * 60_000);
             }
         }
+        self.st.update.muted = self.st.update.newer().is_some_and(|r| self.memory.is_muted(&r.tag));
         self.dirty |= topic::UPDATE;
-        // Told once for each tag, and not while somebody wants quiet. A later look tells it then.
+        // Re-notify on every startup until the user updates or ticks "Don't show again" for this tag.
         let Some(tag) = self.st.update.newer().map(|r| r.tag.clone()) else { return };
         let looking = asked || matches!(self.panel(), Some(What::Update));
-        if (looking || !self.quiet() && !self.game) && self.memory.tell(&tag) {
-            let _ = store::save(&crate::update::memory_file(), &self.memory);
-            if looking {
-                return;
-            }
+        if !looking && !self.quiet() && !self.game && !self.memory.is_muted(&tag) && self.notified_update.as_deref() != Some(tag.as_str()) {
+            self.notified_update = Some(tag.clone());
             self.say_update(&tr("Smooth {} is here").replace("{}", &tag), tr("Click to see what is new"));
         }
     }

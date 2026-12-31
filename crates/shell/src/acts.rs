@@ -406,6 +406,7 @@ impl App {
                     crate::update::fetch(&self.link, r, self.run.trial);
                 }
             }
+            Act::MuteUpdate => self.toggle_mute_update(),
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);

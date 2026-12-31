@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## peek-1
+
+### New
+
+- The top pill now attaches flush to the top edge of the screen like a notch, with rounded bottom corners.
+- Opening your camera smoothly drops down two animated eyes that blink and look around inside the top pill.
+- Update notifications now reappear on every startup until you update, with a "Don't show again" checkbox in the update dialog if you want to mute a specific release.
+
 ## vikram.beta
 
 ### Fixed
