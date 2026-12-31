@@ -196,6 +196,7 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    pub macos_dock: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -348,6 +349,7 @@ impl Default for Bar {
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
+            macos_dock: false,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -488,6 +490,16 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn macos_dock_defaults_off_and_round_trips() {
+        let mut c = Config::default();
+        assert!(!c.bar.macos_dock);
+        c = Config::parse("[bar]\nmacos_dock = true");
+        assert!(c.bar.macos_dock);
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(saved.bar.macos_dock);
     }
 
     #[test]

@@ -114,7 +114,7 @@ impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay")]) {
+        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), h!("dw")]) {
             props.InsertScalar(n, 0.0)?;
         }
         let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
@@ -122,10 +122,10 @@ impl Glass {
             x.SetReferenceParameter(h!("g"), &props)?;
             Ok(x)
         };
-        const POS: &str = "Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay)";
+        const POS: &str = "Vector2(g.px - (g.w + g.dw) * g.ax, g.py - g.h * g.ay)";
         let pos2 = expr(&HSTRING::from(POS))?;
-        let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
-        let size = expr(h!("Vector2(g.w, g.h)"))?;
+        let pos3 = expr(&HSTRING::from("Vector3(g.px - (g.w + g.dw) * g.ax, g.py - g.h * g.ay, 0)"))?;
+        let size = expr(h!("Vector2(g.w + g.dw, g.h)"))?;
         let radius = expr(h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?;
 
         let geo = c.CreateRoundedRectangleGeometry()?;
@@ -151,8 +151,8 @@ impl Glass {
         let rim = c.CreateShapeVisual()?;
         rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         let line = c.CreateRoundedRectangleGeometry()?;
-        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
-        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
+        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - (g.w + g.dw) * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
+        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w + g.dw - 1, 0), Max(g.h - 1, 0))"))?)?;
         line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
@@ -237,8 +237,8 @@ impl Glass {
             self.backdrop.SetOffset(Vector3::default())?;
             self.backdrop.SetSize(self.rim.Size()?)?;
         } else {
-            self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
-            self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+            self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - (g.w + g.dw) * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+            self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w + g.dw, g.h)"))?)?;
         }
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -256,8 +256,21 @@ impl Glass {
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.22).round())))?)?;
-        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - (g.w + g.dw) * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.22).round())))?)?;
+        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + g.dw + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+
+    /// Dynamically widen the glass in lockstep with a `Lens` strength (`l.k * extra`).
+    /// Pass `0.0` to reset back to the resting width.
+    pub fn expand_with(&self, lens: &CompositionPropertySet, extra: f32) -> Result<()> {
+        if extra > 0.0 {
+            let e = self.gfx.compositor.CreateExpressionAnimationWithExpression(h!("l.k * e"))?;
+            e.SetReferenceParameter(h!("l"), lens)?;
+            e.SetScalarParameter(h!("e"), extra)?;
+            self.props.StartAnimation(h!("dw"), &e)
+        } else {
+            put(&self.props, h!("dw"), 0.0)
+        }
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {

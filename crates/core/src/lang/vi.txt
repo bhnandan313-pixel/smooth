@@ -555,3 +555,5 @@ km/h = km/h
 10 s = 10 giây
 20 s = 20 giây
 Auto = Tự động
+macOS Dock style = Kiểu Dock macOS
+Cosine wave magnification, expanding dock, click bounce and round dots = Phóng to sóng cosin, thanh tự mở rộng, nảy khi nhấp và chấm tròn

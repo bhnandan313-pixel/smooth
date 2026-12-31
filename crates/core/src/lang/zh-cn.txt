@@ -554,3 +554,5 @@ km/h = km/h
 10 s = 10 秒
 20 s = 20 秒
 Auto = 自动
+macOS Dock style = macOS 程序坞样式
+Cosine wave magnification, expanding dock, click bounce and round dots = 余弦波放大、动态展开、点击弹跳和圆形指示点

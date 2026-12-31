@@ -552,3 +552,5 @@ km/h = km/h
 10 s = 10 s
 20 s = 20 s
 Auto = Auto
+macOS Dock style = macOS-Dock-Stil
+Cosine wave magnification, expanding dock, click bounce and round dots = Kosinus-Vergrößerung, breiter werdendes Dock, Klick-Hüpfer und runde Punkte

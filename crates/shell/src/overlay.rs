@@ -374,6 +374,12 @@ impl Overlay {
                         }
                     }
                     if *i == Island::Apps {
+                        let extra = if what == What::Island(Island::Apps) && st.cfg.bar.macos_dock && !motion.reduced {
+                            (2.0 * crate::surface::dock_push(st.cfg.bar.icon_size)).min(r.w * 0.35) * self.scale
+                        } else {
+                            0.0
+                        };
+                        s.glass.expand_with(&self.lens.props, extra)?;
                         s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
                     }
                     self.bar.push((*i, s));
@@ -382,6 +388,10 @@ impl Overlay {
                     // The floating pill grows from the top, like the bar at the top does.
                     let anchor = if bottom && *i == Island::Pill { (0.5, 0.0) } else { edge };
                     let s = Surface::new(&cx, &self.style, size, &what, *r, anchor)?;
+                    if *i == Island::Apps && what == What::Island(Island::Apps) && st.cfg.bar.macos_dock && !motion.reduced {
+                        let extra = (2.0 * crate::surface::dock_push(st.cfg.bar.icon_size)).min(r.w * 0.35) * self.scale;
+                        s.glass.expand_with(&self.lens.props, extra)?;
+                    }
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -408,14 +418,15 @@ impl Overlay {
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
-        let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let apps = places.iter().find(|i| i.0 == Island::Apps && (st.cfg.bar.magnify || st.cfg.bar.macos_dock)).map(|i| i.1);
+        let tip_gap = if st.cfg.bar.macos_dock { 24.0 } else { 19.0 };
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
-                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { tip_gap } else { 9.0 }),
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }

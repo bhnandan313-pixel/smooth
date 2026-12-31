@@ -81,6 +81,26 @@ pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
     move_through(h!("Scale.X"), &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
     move_through(h!("Scale.Y"), &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
 }
+/// Bottom-anchored macOS click bounce: snappy ease-out lift, smooth settle, and subtle rebound.
+pub fn dock_bounce(v: &Visual, up: f32, time: Duration) -> Result<()> {
+    if time.is_zero() {
+        return Ok(());
+    }
+    let c = v.Compositor()?;
+    let ease_out = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.22, Y: 0.85 }, Vector2 { X: 0.36, Y: 1.0 })?;
+    let ease_in = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.55, Y: 0.0 }, Vector2 { X: 0.85, Y: 0.35 })?;
+    let move_through = |name: &HSTRING, keys: &[(f32, f32, &CubicBezierEasingFunction)]| -> Result<()> {
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        for (t, x, e) in keys {
+            a.InsertKeyFrameWithEasingFunction(*t, *x, *e)?;
+        }
+        a.SetDuration(span(time))?;
+        v.StartAnimation(name, &a)
+    };
+    move_through(h!("Offset.Y"), &[(0.0, 0.0, &ease_out), (0.45, -up, &ease_out), (0.82, 0.0, &ease_in), (0.91, -up * 0.14, &ease_out), (1.0, 0.0, &ease_in)])?;
+    move_through(h!("Scale.X"), &[(0.0, 1.0, &ease_out), (0.18, 0.96, &ease_out), (0.82, 1.04, &ease_in), (1.0, 1.0, &ease_out)])?;
+    move_through(h!("Scale.Y"), &[(0.0, 1.0, &ease_out), (0.18, 1.05, &ease_out), (0.82, 0.95, &ease_in), (1.0, 1.0, &ease_out)])
+}
 /// Sink by about `down` pixels and come back up: what it stands for went away.
 pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
     let Some(s) = on else { return Ok(()) };

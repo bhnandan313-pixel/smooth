@@ -552,3 +552,5 @@ km/h = km/h
 10 s = 10 mp
 20 s = 20 mp
 Auto = Auto
+macOS Dock style = macOS Dock stílus
+Cosine wave magnification, expanding dock, click bounce and round dots = Koszinusz-nagyítás, táguló dock, kattintásos pattanás és kerek pontok

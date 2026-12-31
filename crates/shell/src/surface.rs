@@ -43,6 +43,12 @@ fn tile(k: f32) -> f32 {
 }
 /// How much an icon grows right under the pointer. The bloom on the way in goes a touch past.
 const GROWTH: f32 = 1.55;
+/// macOS Dock cosine-wave magnification parameters.
+pub const DOCK_REACH: f32 = 126.0;
+pub const DOCK_GROWTH: f32 = 1.7;
+pub fn dock_push(icon_size: f32) -> f32 {
+    (DOCK_GROWTH - 1.0) * icon_size * 1.15
+}
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -215,11 +221,11 @@ impl Body {
     }
 }
 
-/// A sprite on screen. A picture has two parts: the outer one glides to its place and grows under
-/// the pointer, the picture inside gives way and hops.
+/// A sprite on screen. A picture has three parts: the outer one glides to its resting slot,
+/// the holder scales and shifts under the pointer, and the picture inside gives way and hops.
 struct Live {
     sprite: Sprite,
-    pic: Option<(ContainerVisual, Layer)>,
+    pic: Option<(ContainerVisual, ContainerVisual, Layer)>,
     dot: Option<Frame>,
 }
 
@@ -525,20 +531,27 @@ impl Page {
                         live.dot = Some(f);
                     }
                     let d = live.dot.as_ref().unwrap();
+                    let moved = (live.sprite.r.cx() - s.r.cx()).abs() > 0.01;
                     if live.sprite.draw != s.draw {
                         d.color(cx.gfx, *col)?;
                     }
                     d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                    if cx.st.cfg.bar.macos_dock && !cx.motion.reduced && (fresh || moved) {
+                        cx.lens.attach_shift(&d.visual.cast()?, r.cx(), DOCK_REACH * k, dock_push(cx.st.cfg.bar.icon_size) * k)?;
+                    }
                 }
                 _ => {
                     let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
                     if live.pic.is_none() {
-                        let (holder, l) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
+                        let outer = cx.gfx.compositor.CreateContainerVisual()?;
+                        let holder = cx.gfx.compositor.CreateContainerVisual()?;
+                        let l = cx.gfx.layer()?;
                         holder.Children()?.InsertAtTop(&l.visual)?;
-                        kids.InsertAtTop(&holder)?;
-                        live.pic = Some((holder, l));
+                        outer.Children()?.InsertAtTop(&holder)?;
+                        kids.InsertAtTop(&outer)?;
+                        live.pic = Some((outer, holder, l));
                     }
-                    let (holder, l) = live.pic.as_ref().unwrap();
+                    let (outer, holder, l) = live.pic.as_ref().unwrap();
                     if fresh || changed || l.stale() {
                         // Twice the pixels where the picture may grow.
                         let more = if s.magnify { 2.0 } else { 1.0 };
@@ -549,6 +562,7 @@ impl Page {
                         l.stretch()?;
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                        outer.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
@@ -556,16 +570,22 @@ impl Page {
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
-                        if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                        let g = self.ground(cx, r.h);
+                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: g, Z: 0.0 })?;
+                        outer.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: g, Z: 0.0 })?;
+                        if !cx.motion.reduced {
+                            if cx.st.cfg.bar.macos_dock {
+                                cx.lens.attach_dock(&holder.cast()?, &outer.cast()?, DOCK_REACH * k, DOCK_GROWTH, dock_push(cx.st.cfg.bar.icon_size) * k)?;
+                            } else if cx.st.cfg.bar.magnify {
+                                cx.lens.attach(&outer.cast()?, 92.0 * k, GROWTH)?;
+                            }
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
-                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
+                        glide(outer, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
                     }
                     if fresh && !first {
-                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        fade(outer, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
                     }
                 }
@@ -576,9 +596,9 @@ impl Page {
         let out = cx.motion.popover();
         for (_, l) in old {
             let v: Visual = match (&l.pic, &l.dot) {
-                (Some((holder, l)), _) => {
+                (Some((outer, _, l)), _) => {
                     zoom(&l.visual, None, 0.4, out)?;
-                    holder.cast()?
+                    outer.cast()?
                 }
                 (_, Some(d)) => d.visual.cast()?,
                 _ => continue,
@@ -607,13 +627,14 @@ impl Page {
     }
     /// Let a picture feel what happened to it.
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
-        let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
+        let Some((_, _, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
         let up = if cx.st.cfg.bar.edge == Edge::Bottom { cx.scale } else { -cx.scale };
         let v: Visual = l.visual.cast()?;
         match p {
             _ if cx.motion.reduced => Ok(()),
             Poke::Down => scale(&v, None, 0.8, cx.motion.feedback(), Duration::ZERO),
             Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
+            Poke::Hop(high) if cx.st.cfg.bar.macos_dock => play::dock_bounce(&v, high.max(11.0) * up, Duration::from_millis(380)),
             Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             // A smaller hop takes less time.
             Poke::Hop(high) => play::hop(&v, high * up, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
@@ -624,7 +645,7 @@ impl Page {
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
         let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
-            let Some((_, p)) = &l.pic else { continue };
+            let Some((_, _, p)) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
             let after = after + cx.motion.wave(far * 2.2);
             let on = cx.motion.emerge((1.0 - far / 400.0).max(0.0));
@@ -639,7 +660,7 @@ impl Page {
             return Ok(());
         }
         match self.sprites.values().find(|l| l.sprite.draw == Drawn::Mark).and_then(|l| l.pic.as_ref()) {
-            Some((_, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
+            Some((_, _, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
             None => Ok(()),
         }
     }

@@ -299,6 +299,40 @@ impl Lens {
     pub fn follow(&self, x: f32) -> Result<()> {
         self.props.InsertScalar(h!("x"), x)
     }
+    /// Cosine wave magnification with analytical push-apart for macOS Dock style.
+    /// `origin` is the outer visual whose `Offset.X` and `Size.X` define the resting slot;
+    /// `v` is the inner holder that scales and shifts horizontally.
+    pub fn attach_dock(&self, v: &Visual, origin: &Visual, reach: f32, max: f32, push: f32) -> Result<()> {
+        let c = v.Compositor()?;
+        let u_abs = "Clamp(Abs(t.Offset.X + t.Size.X / 2 - l.x) / r, 0, 1)";
+        let s = format!("1 + l.k * m * (1 + Cos(3.1415927 * {u_abs})) * 0.5");
+        let scale_expr = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3({s}, {s}, 1)")))?;
+        scale_expr.SetReferenceParameter(h!("l"), &self.props)?;
+        scale_expr.SetReferenceParameter(h!("t"), origin)?;
+        scale_expr.SetScalarParameter(h!("r"), reach)?;
+        scale_expr.SetScalarParameter(h!("m"), max - 1.0)?;
+        v.StartAnimation(h!("Scale"), &scale_expr)?;
+
+        let u_signed = "Clamp((t.Offset.X + t.Size.X / 2 - l.x) / r, -1, 1)";
+        let shift_expr = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("l.k * p * ({u_signed} + Sin(3.1415927 * {u_signed}) / 3.1415927)")))?;
+        shift_expr.SetReferenceParameter(h!("l"), &self.props)?;
+        shift_expr.SetReferenceParameter(h!("t"), origin)?;
+        shift_expr.SetScalarParameter(h!("r"), reach)?;
+        shift_expr.SetScalarParameter(h!("p"), push)?;
+        v.StartAnimation(h!("Offset.X"), &shift_expr)
+    }
+    /// Shift a companion visual (such as a running-app dot) horizontally by the same push-apart
+    /// wave using its resting center `cx`.
+    pub fn attach_shift(&self, v: &Visual, cx: f32, reach: f32, push: f32) -> Result<()> {
+        let c = v.Compositor()?;
+        let u_signed = "Clamp((cx - l.x) / r, -1, 1)";
+        let shift_expr = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("l.k * p * ({u_signed} + Sin(3.1415927 * {u_signed}) / 3.1415927)")))?;
+        shift_expr.SetReferenceParameter(h!("l"), &self.props)?;
+        shift_expr.SetScalarParameter(h!("cx"), cx)?;
+        shift_expr.SetScalarParameter(h!("r"), reach)?;
+        shift_expr.SetScalarParameter(h!("p"), push)?;
+        v.StartAnimation(h!("Offset.X"), &shift_expr)
+    }
     /// 1 while the pointer is over the bar, 0 otherwise. The way in blooms a touch past its
     /// mark and settles — that overshoot is the Mac-like bounce the magnification is for, so it
     /// plays whatever the style; the way out only settles. With effects reduced there is nothing
@@ -308,11 +342,7 @@ impl Lens {
             return put(&self.props, h!("k"), f32::from(on));
         }
         let c = self.props.Compositor()?;
-        let (time, e) = if on {
-            (motion.magnify_in(), bloom(&c)?)
-        } else {
-            (motion.popover(), ease(&c)?)
-        };
+        let (time, e) = if on { (motion.magnify_in(), bloom(&c)?) } else { (motion.popover(), ease(&c)?) };
         let a = c.CreateScalarKeyFrameAnimation()?;
         a.InsertKeyFrameWithEasingFunction(1.0, f32::from(on), &e)?;
         a.SetDuration(span(time))?;
@@ -324,18 +354,14 @@ impl Lens {
 mod tests {
     use super::*;
     use smooth_motion::{Speed, Style};
-    use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DispatcherQueueOptions, DQTYPE_THREAD_CURRENT, DQTAT_COM_STA};
+    use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT};
 
     /// The compositor wants a dispatcher queue on this thread, as the shell gives it one before
     /// it builds a `Gfx`. The controller must outlive everything built on the queue.
     fn queue() -> windows::System::DispatcherQueueController {
         unsafe {
-            CreateDispatcherQueueController(DispatcherQueueOptions {
-                dwSize: std::mem::size_of::<DispatcherQueueOptions>() as u32,
-                threadType: DQTYPE_THREAD_CURRENT,
-                apartmentType: DQTAT_COM_STA,
-            })
-            .expect("dispatcher queue")
+            CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: std::mem::size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })
+                .expect("dispatcher queue")
         }
     }
     fn motion(style: Style, speed: Speed) -> Motion {
@@ -378,5 +404,32 @@ mod tests {
         lens.attach(&v, 92.0, 1.55).unwrap_or_else(|e| panic!("attach: {e}"));
         // The pointer position feeds the same expression; it must take too.
         lens.follow(19.0).unwrap();
+    }
+
+    #[test]
+    fn attach_dock_is_accepted_by_the_compositor() {
+        let _q = queue();
+        let gfx = Gfx::new().unwrap();
+        let lens = Lens::new(&gfx).unwrap();
+        let outer = gfx.compositor.CreateContainerVisual().unwrap();
+        outer.SetSize(Vector2 { X: 40.0, Y: 40.0 }).unwrap();
+        let holder = gfx.compositor.CreateContainerVisual().unwrap();
+        holder.SetSize(Vector2 { X: 40.0, Y: 40.0 }).unwrap();
+        let v: Visual = holder.cast().unwrap();
+        let origin: Visual = outer.cast().unwrap();
+        lens.attach_dock(&v, &origin, 126.0, 1.7, 20.93).unwrap_or_else(|e| panic!("attach_dock: {e}"));
+        lens.follow(42.0).unwrap();
+    }
+
+    #[test]
+    fn attach_shift_is_accepted_by_the_compositor() {
+        let _q = queue();
+        let gfx = Gfx::new().unwrap();
+        let lens = Lens::new(&gfx).unwrap();
+        let dot = gfx.compositor.CreateShapeVisual().unwrap();
+        dot.SetSize(Vector2 { X: 4.0, Y: 4.0 }).unwrap();
+        let v: Visual = dot.cast().unwrap();
+        lens.attach_shift(&v, 60.0, 126.0, 20.93).unwrap_or_else(|e| panic!("attach_shift: {e}"));
+        lens.follow(42.0).unwrap();
     }
 }

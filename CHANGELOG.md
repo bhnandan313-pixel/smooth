@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+### New
+
+- Opt-in macOS Dock style for the Apps bar under Settings → Bar → Apps: cosine-wave icon magnification with smooth neighbor
+  push-apart, a dock that dynamically widens as icons grow, a bottom-anchored click bounce, and small circular white running-app
+  indicator dots. Translated into all 16 supported languages.
+
 ## 0.6.0
 
 ### New

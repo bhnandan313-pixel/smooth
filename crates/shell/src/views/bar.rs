@@ -488,21 +488,28 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
+                let (w, h, y, col) = if st.cfg.bar.macos_dock {
+                    let d = if on { 4.4 } else { 3.6 };
+                    let col = if alert { c.warn } else { Color::WHITE.alpha(if on { 0.95 } else { 0.72 }) };
+                    (d, d, r.bottom() - d - 1.5, col)
                 } else {
-                    4.0
+                    let w = if on {
+                        16.0
+                    } else if t.windows.len() > 1 {
+                        9.0
+                    } else {
+                        4.0
+                    };
+                    let col = if alert {
+                        c.warn
+                    } else if on {
+                        c.accent
+                    } else {
+                        c.faint
+                    };
+                    (w, 3.4, r.bottom() - 6.0, col)
                 };
-                let col = if alert {
-                    c.warn
-                } else if on {
-                    c.accent
-                } else {
-                    c.faint
-                };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, y, w, h), draw: Drawn::Dot(col), magnify: false });
             }
         });
     }
