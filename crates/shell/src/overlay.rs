@@ -374,12 +374,6 @@ impl Overlay {
                         }
                     }
                     if *i == Island::Apps {
-                        let extra = if what == What::Island(Island::Apps) && st.cfg.bar.macos_dock && !motion.reduced {
-                            (2.0 * crate::surface::dock_push(st.cfg.bar.icon_size)).min(r.w * 0.35) * self.scale
-                        } else {
-                            0.0
-                        };
-                        s.glass.expand_with(&self.lens.props, extra)?;
                         s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
                     }
                     self.bar.push((*i, s));
@@ -388,10 +382,6 @@ impl Overlay {
                     // The floating pill grows from the top, like the bar at the top does.
                     let anchor = if bottom && *i == Island::Pill { (0.5, 0.0) } else { edge };
                     let s = Surface::new(&cx, &self.style, size, &what, *r, anchor)?;
-                    if *i == Island::Apps && what == What::Island(Island::Apps) && st.cfg.bar.macos_dock && !motion.reduced {
-                        let extra = (2.0 * crate::surface::dock_push(st.cfg.bar.icon_size)).min(r.w * 0.35) * self.scale;
-                        s.glass.expand_with(&self.lens.props, extra)?;
-                    }
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -403,6 +393,37 @@ impl Overlay {
                     self.carriers.push((*i, c));
                     self.bar.push((*i, s));
                 }
+            }
+        }
+        let dock_apps = self.bar.iter().find(|(i, s)| *i == Island::Apps && s.what == What::Island(Island::Apps) && st.cfg.bar.macos_dock && !motion.reduced).map(|(_, s)| s.rect);
+        if let Some(apps_r) = dock_apps {
+            let mut min_x = apps_r.x;
+            let mut max_right = apps_r.right();
+            for (_, s) in &self.bar {
+                if (s.rect.cy() - apps_r.cy()).abs() < 20.0 {
+                    min_x = min_x.min(s.rect.x);
+                    max_right = max_right.max(s.rect.right());
+                }
+            }
+            let room = (min_x - layout::MARGIN).max(0.0).min((self.ctx.w - layout::MARGIN - max_right).max(0.0));
+            let half = crate::surface::dock_push(st.cfg.bar.icon_size).min(apps_r.w * 0.175).min(room);
+            for (i, s) in &self.bar {
+                if *i == Island::Apps {
+                    s.glass.expand_with(&self.lens.props, 2.0 * half * self.scale)?;
+                    s.glass.shift_with(&self.lens.props, 0.0)?;
+                } else if (s.rect.cy() - apps_r.cy()).abs() < 20.0 {
+                    let dir = if s.rect.cx() < apps_r.cx() { -1.0 } else { 1.0 };
+                    s.glass.expand_with(&self.lens.props, 0.0)?;
+                    s.glass.shift_with(&self.lens.props, dir * half * self.scale)?;
+                } else {
+                    s.glass.expand_with(&self.lens.props, 0.0)?;
+                    s.glass.shift_with(&self.lens.props, 0.0)?;
+                }
+            }
+        } else {
+            for (_, s) in &self.bar {
+                s.glass.expand_with(&self.lens.props, 0.0)?;
+                s.glass.shift_with(&self.lens.props, 0.0)?;
             }
         }
         for (i, s) in old {

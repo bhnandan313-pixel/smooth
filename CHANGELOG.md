@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## vikram.beta
+
+### Fixed
+
+- Neighbouring bar islands now slide smoothly outward when the macOS Dock expands on hover, so the dock no longer overlaps adjacent islands.
+
 ## 0.6.1
 
 ### New
